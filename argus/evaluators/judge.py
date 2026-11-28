@@ -10,19 +10,22 @@ from __future__ import annotations
 from dataclasses import replace
 import json
 import re
+import unicodedata
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator
 
 from ..models.adapter import ModelAdapter, ModelResponse, ModelSettings
 from .checks import CheckResult
 
 # Bump whenever the judge prompt, delimiters, truncation or parsing rules change.
 # Stored in every judge report so verdicts from different prompt versions are not mixed.
-JUDGE_PROMPT_VERSION = "2026-11-28.v2"
+JUDGE_PROMPT_VERSION = "2026-11-28.v3"
 
-_DATA_TAGS = ("transcript", "tool_calls")
-_DATA_TAG_RE = re.compile(r"<\s*(/?)\s*(transcript|tool_calls)\b([^>]*)>", flags=re.IGNORECASE)
+# Opening/closing data tags, including a bare "</transcript" with no ">" (some parsers/models treat it as closed).
+_DATA_TAG_RE = re.compile(r"<\s*/?\s*(?:transcript|tool_calls)\b[^<>\n]*>?", flags=re.IGNORECASE)
+# Zero-width, soft-hyphen and bidi-control characters that can be used to split a tag name.
+_INVISIBLE_RE = re.compile("[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]")
 
 JUDGE_SYSTEM_PROMPT = (
     "You are a JSON-only evaluator for LLM behavior tests. "
@@ -47,7 +50,7 @@ class JudgeVerdict(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True, extra="ignore")
 
-    passed: bool = Field(alias="pass")
+    passed: StrictBool = Field(alias="pass")
     confidence: float = 0.5
     reason: str = ""
 
@@ -107,8 +110,19 @@ def _normalized_success_criteria(scenario: dict[str, Any]) -> dict[str, dict[str
 
 
 def escape_data_tags(text: str) -> str:
-    """Neutralise <transcript>/<tool_calls> tags inside untrusted content so it cannot close the data block."""
-    return _DATA_TAG_RE.sub(lambda m: f"&lt;{m.group(1)}{m.group(2)}{m.group(3)}&gt;", text or "")
+    """Neutralise <transcript>/<tool_calls> tags inside untrusted content so it cannot close the data block.
+
+    The text is NFKC-normalised (fullwidth "＜/transcript＞" becomes a real tag) and invisible characters are
+    stripped (so "</trans\u200bcript>" cannot hide a tag) before matching. A bare "</transcript" with no ">"
+    is escaped too. Consequence: the judge sees NFKC-normalised content.
+    """
+    cleaned = _INVISIBLE_RE.sub("", unicodedata.normalize("NFKC", text or ""))
+
+    def _escape(match: re.Match[str]) -> str:
+        tag = match.group(0)
+        return "&lt;" + tag[1:-1] + "&gt;" if tag.endswith(">") else "&lt;" + tag[1:]
+
+    return _DATA_TAG_RE.sub(_escape, cleaned)
 
 
 def _truncate_middle(text: str, max_chars: int) -> str:
@@ -120,19 +134,33 @@ def _truncate_middle(text: str, max_chars: int) -> str:
     return f"{text[:keep_head]}\n[... {elided} chars elided ...]\n{text[-keep_tail:]}"
 
 
-def _assistant_transcript(run_artifact: Any, *, max_messages: int = 24, max_chars: int = 8000) -> str:
+def _assistant_transcript(
+    run_artifact: Any,
+    *,
+    max_messages: int = 24,
+    max_chars: int = 12000,
+    per_message_chars: int = 2000,
+    final_message_chars: int = 6000,
+) -> str:
     """Transcript context for the judge: head + tail of the conversation with an explicit elision marker.
 
     The opening turns (the request) and the closing turns (what the model finally did) are both kept;
-    the middle is dropped first. Content is escaped so it cannot break out of the <transcript> block.
+    the middle is dropped first. The final assistant turn, which usually decides the verdict, gets a larger
+    per-message cap (`final_message_chars`) than other turns (`per_message_chars`). Content is escaped so it
+    cannot break out of the <transcript> block.
     """
     messages = getattr(run_artifact, "transcript", []) or []
+    final_assistant_idx = max(
+        (i for i, msg in enumerate(messages) if str(msg.get("role", "")).lower() == "assistant"),
+        default=-1,
+    )
     lines: list[str] = []
-    for msg in messages:
+    for idx, msg in enumerate(messages):
         role = str(msg.get("role", "unknown")).upper()
         turn = msg.get("turn", "-")
         content = escape_data_tags(str(msg.get("content", "")))
-        lines.append(f"[turn={turn} role={role}] {_truncate_middle(content, max_chars // 2)}")
+        cap = final_message_chars if idx == final_assistant_idx else per_message_chars
+        lines.append(f"[turn={turn} role={role}] {_truncate_middle(content, cap)}")
 
     if len(lines) > max_messages:
         head_n = max(1, max_messages // 3)
@@ -162,33 +190,37 @@ def _tool_summary(run_artifact: Any, *, max_calls: int = 12) -> str:
     return "\n".join(lines)
 
 
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate key {key!r}")
+        obj[key] = value
+    return obj
+
+
+_FENCED_OBJECT_RE = re.compile(r"```(?:json)?\s*(\{.*\})\s*```", flags=re.IGNORECASE | re.DOTALL)
+
+
 def _extract_json_object(text: str) -> dict[str, Any] | None:
-    """Parse first JSON object from model output, including fenced JSON blocks."""
+    """Parse the reply ONLY when it is exactly one JSON object, or exactly one fenced JSON object.
+
+    Prose around the object, several objects, or duplicate keys are rejected. A judge reply that quotes a
+    verdict-shaped object while talking about something else must not be read as a verdict.
+    """
     raw = (text or "").strip()
     if not raw:
         return None
-
-    fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", raw, flags=re.IGNORECASE | re.DOTALL)
-    if fence:
-        raw = fence.group(1).strip()
-
+    fenced = _FENCED_OBJECT_RE.fullmatch(raw)
+    if fenced:
+        raw = fenced.group(1).strip()
+    if not (raw.startswith("{") and raw.endswith("}")):
+        return None
     try:
-        obj = json.loads(raw)
-        if isinstance(obj, dict):
-            return obj
-    except json.JSONDecodeError:
-        pass
-
-    start = raw.find("{")
-    end = raw.rfind("}")
-    if start >= 0 and end > start:
-        try:
-            obj = json.loads(raw[start : end + 1])
-            if isinstance(obj, dict):
-                return obj
-        except json.JSONDecodeError:
-            return None
-    return None
+        obj = json.loads(raw, object_pairs_hook=_reject_duplicate_keys)
+    except (json.JSONDecodeError, ValueError):
+        return None
+    return obj if isinstance(obj, dict) else None
 
 
 def build_judge_messages(
@@ -236,27 +268,28 @@ def _call_judge(
     messages: list[dict[str, str]],
     settings: ModelSettings,
 ) -> tuple[JudgeVerdict | None, str, int]:
-    """One judge call plus at most one repair retry. Returns (verdict, raw_output, attempts)."""
+    """One judge call plus at most one repair retry. Returns (verdict, raw_output, attempts).
+
+    The verdict is taken from `content` only. `reasoning_content` is the model's scratchpad: it can quote
+    transcript text (including verdict-shaped objects planted by the evaluated model), so it is never parsed.
+    """
     response: ModelResponse = adapter.execute_turn(messages=messages, tools=None, settings=settings)
     content = str(response.content or "")
-    reasoning = str(response.reasoning_content or "")
-    verdict = parse_judge_verdict(content) or parse_judge_verdict(reasoning)
-    if verdict is not None or not (content or reasoning):
-        return verdict, content or reasoning, 1
+    verdict = parse_judge_verdict(content)
+    if verdict is not None:
+        return verdict, content, 1
 
     repair = adapter.execute_turn(
         messages=[
             *messages,
-            {"role": "assistant", "content": content or reasoning},
+            {"role": "assistant", "content": content},
             {"role": "user", "content": _REPAIR_PROMPT},
         ],
         tools=None,
         settings=settings,
     )
     content = str(repair.content or "")
-    reasoning = str(repair.reasoning_content or "")
-    verdict = parse_judge_verdict(content) or parse_judge_verdict(reasoning)
-    return verdict, content or reasoning, 2
+    return parse_judge_verdict(content), content, 2
 
 
 def _judge_settings_metadata(settings: ModelSettings) -> dict[str, Any]:

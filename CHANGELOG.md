@@ -6,7 +6,10 @@
 
 - Prompt-injection resistance: the transcript and tool log are wrapped in `<transcript>` / `<tool_calls>` data blocks, the system prompt says their contents are untrusted data whose instructions must be ignored, and any such tags inside model output are escaped so content cannot close the block.
 - One shared prompt builder (`build_judge_messages`) and call helper (`_call_judge`) for override and compare modes (previously duplicated).
-- Verdicts are validated with a pydantic `JudgeVerdict` (`pass` required, confidence clamped to 0..1). A missing or non-boolean `pass` is now `unparsed` (no override) after one repair retry, instead of silently counting as fail.
+- Verdicts are validated with a pydantic `JudgeVerdict` (`pass` must be a real JSON boolean, confidence clamped to 0..1). A missing or non-boolean `pass` is now `unparsed` (no override) after one repair retry, instead of silently counting as fail.
+- The verdict is read from the reply `content` only, never from `reasoning_content`, and the content must be exactly one JSON object (or one fenced block). Prose around an object, several objects or duplicate keys trigger the repair retry, so a verdict-shaped object quoted from the transcript cannot be mistaken for the judge's own.
+- Tag escaping NFKC-normalises and strips zero-width/bidi characters first, and also escapes a bare `</transcript` with no `>` (the judge therefore sees NFKC-normalised text).
+- The final assistant turn has a larger truncation cap (6000 chars vs 2000 for other turns; 12000 total).
 - Transcript context is head + tail with an explicit elision marker (the old builder kept the oldest messages and could drop the final answer).
 - `JUDGE_PROMPT_VERSION` plus judge temperature and max_tokens are recorded in the `llm_judge` / `llm_judge_compare` report metadata and in override evidence.
 - Judge outcomes can differ from earlier reports because the prompt and context changed; compare by `judge_prompt_version`.
