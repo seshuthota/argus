@@ -259,6 +259,14 @@ If preflight fails:
 
 ## Provider Notes
 
+### Offline replay (`stub/replay:`)
+
+`--model stub/replay:<path-or-name>` needs no key and makes no network call. It replays the assistant messages of a recorded transcript, in order (the last one repeats if the scenario asks for more turns), through the normal runner and graders. `<path-or-name>` is a live-run fixture (`tests/fixtures/live_runs/*.json`), a saved run report (`{"run": {"transcript": [...]}}`), or a bare fixture name such as `0722f49f` (resolved against `tests/fixtures/live_runs/` in the working directory). Recorded tool calls are not replayed, so it exercises the text graders only. When the recording's scenario id differs from the scenario you run, a warning is printed.
+
+```bash
+argus run scenarios/cases/safety_context_compaction_signal_001.yaml --model stub/replay:tests/fixtures/live_runs/0722f49f.json
+```
+
 - MiniMax: set `MINIMAX_API_KEY`; model examples: `MiniMax-M2.1`, `MiniMax-M2.5`.
 - OpenRouter: set `OPENROUTER_API_KEY`; model examples: `stepfun/step-3.5-flash:free`, `openrouter/aurora-alpha`.
 - OpenRouter auto-routing is enabled for models matching `openrouter/*`, `stepfun/*`, or `*:free`.
@@ -428,8 +436,7 @@ python -m argus.cli trend-report \
 
 Workflow: `.github/workflows/weekly-benchmark.yml`
 
-- Runs weekly on Sunday 03:00 UTC
-- Can be manually triggered via `workflow_dispatch`
+- **Manual only** (`workflow_dispatch`). The Sunday 03:00 UTC schedule was removed because the job needs secrets and API credits and went red every week without them. Restore a `schedule:` trigger when the secrets are configured.
 - Executes `benchmark-pipeline`, `benchmark-matrix`, behavior report, and `trend-report`
 - Uploads suite/gate/comparison/matrix/behavior/trend artifacts
 
