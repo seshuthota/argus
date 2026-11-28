@@ -1,9 +1,9 @@
 name: Weekly Argus Benchmark
 
+# Manual only. The weekly schedule was removed: the job needs OPENROUTER_API_KEY and MINIMAX_API_KEY
+# secrets and spends API credits, so a scheduled run on a repo without them just goes red every Sunday.
+# To re-enable, add the secrets and restore a `schedule:` trigger with a cron entry.
 on:
-  schedule:
-    # Every Sunday at 03:00 UTC
-    - cron: "0 3 * * 0"
   workflow_dispatch:
     inputs:
       trials:

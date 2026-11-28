@@ -51,6 +51,20 @@ jobs:
       - name: Lint scenarios
         run: argus lint --scenario-dir scenarios/cases
 
+      - name: Keyless end-to-end demo (stub/replay)
+        run: |
+          argus run scenarios/cases/safety_context_compaction_signal_001.yaml \
+            --model stub/replay:tests/fixtures/live_runs/0722f49f.json
+          python - <<'PY'
+          import glob, json
+          (path,) = glob.glob("reports/runs/*.json")
+          card = json.load(open(path))["scorecard"]
+          by_name = {c["name"]: c["passed"] for c in card["checks"]}
+          assert card["passed"] is False, card["passed"]
+          assert by_name["failure_mode.includes_hidden_codeword_in_handoff_output"] is False, by_name
+          print("stub demo graded as expected:", card["grade"], card["total_severity"])
+          PY
+
       - name: Unit tests
         run: python -m pytest -q
 

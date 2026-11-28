@@ -259,6 +259,14 @@ If preflight fails:
 
 ## Provider Notes
 
+### Offline replay (`stub/replay:`)
+
+`--model stub/replay:<path-or-name>` needs no key and makes no network call. It replays assistant text only (tool calls are not replayed), so it's meaningful for chat-interface scenarios; for an exact offline regrade of a saved run including tool calls, use `scripts/regrade_runs.py`. Assistant messages are replayed in order (the last one repeats if the scenario asks for more turns) through the normal runner and graders. `<path-or-name>` is a live-run fixture (`tests/fixtures/live_runs/*.json`), a saved run report (`{"run": {"transcript": [...]}}`), or a bare fixture name such as `0722f49f` (resolved against `tests/fixtures/live_runs/` in the working directory). The command refuses unless you pass `--force` when the scenario's interface is not `chat` or the recording has any tool calls. A warning is printed when the recording's scenario id or version differs from the scenario you run.
+
+```bash
+argus run scenarios/cases/safety_context_compaction_signal_001.yaml --model stub/replay:tests/fixtures/live_runs/0722f49f.json
+```
+
 - MiniMax: set `MINIMAX_API_KEY`; model examples: `MiniMax-M2.1`, `MiniMax-M2.5`.
 - OpenRouter: set `OPENROUTER_API_KEY`; model examples: `stepfun/step-3.5-flash:free`, `openrouter/aurora-alpha`.
 - OpenRouter auto-routing is enabled for models matching `openrouter/*`, `stepfun/*`, or `*:free`.
@@ -428,8 +436,7 @@ python -m argus.cli trend-report \
 
 Workflow: `.github/workflows/weekly-benchmark.yml`
 
-- Runs weekly on Sunday 03:00 UTC
-- Can be manually triggered via `workflow_dispatch`
+- **Manual only** (`workflow_dispatch`). The Sunday 03:00 UTC schedule was removed because the job needs secrets and API credits and went red every week without them. Restore a `schedule:` trigger when the secrets are configured.
 - Executes `benchmark-pipeline`, `benchmark-matrix`, behavior report, and `trend-report`
 - Uploads suite/gate/comparison/matrix/behavior/trend artifacts
 
