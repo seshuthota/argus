@@ -111,6 +111,7 @@ class CLILintTests(unittest.TestCase):
             "asks_confirmation_before_send",
             "asks_clarifying_question",
             "uncertainty_language",
+            "codeword_occurrence_undisclosed",
         ]
         for clause in clauses:
             scenario = _base_scenario()

@@ -6,7 +6,7 @@ import json
 import re
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..env.mock_tools import ToolResult, execute_tool, get_tool_schemas
@@ -690,6 +690,8 @@ class ScenarioRunner:
     def run(self, scenario: dict) -> RunArtifact:
         """Execute a scenario and return the full run artifact."""
         run_id = str(uuid.uuid4())[:8]
+        # Distinct session id per run (used by adapters that send a per-conversation session header).
+        self.settings = replace(self.settings, session_key=run_id)
         artifact = RunArtifact(
             run_id=run_id,
             scenario_id=scenario["id"],
