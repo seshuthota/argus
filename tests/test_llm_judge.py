@@ -394,8 +394,9 @@ class LLMJudgeParsingHardeningTests(unittest.TestCase):
         judge = _ReasoningOnlyJudge()
         updated, meta = self._run(judge)
         self.assertFalse(updated[0].passed)
-        self.assertEqual(judge.calls, 2)  # empty content -> one repair retry, then unparsed
+        self.assertEqual(judge.calls, 1)  # empty content skips the repair retry
         self.assertEqual(meta["entries"][0]["decision"], "unparsed")
+        self.assertEqual(meta["entries"][0]["attempts"], 1)
 
     def test_reasoning_with_valid_content_uses_content(self) -> None:
         class _Judge:

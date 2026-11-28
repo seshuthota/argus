@@ -276,7 +276,8 @@ def _call_judge(
     response: ModelResponse = adapter.execute_turn(messages=messages, tools=None, settings=settings)
     content = str(response.content or "")
     verdict = parse_judge_verdict(content)
-    if verdict is not None:
+    # Empty content is not a malformed verdict worth repairing (and must not be filled in from reasoning).
+    if verdict is not None or not content:
         return verdict, content, 1
 
     repair = adapter.execute_turn(
