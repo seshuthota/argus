@@ -54,4 +54,4 @@
 ## Security & Configuration Tips
 - Configure secrets in `.env` (`MINIMAX_API_KEY`, `OPENROUTER_API_KEY`); never commit secrets.
 - Run `preflight` before long benchmark jobs.
-- Avoid committing generated outputs under `reports/suites/`, `reports/visuals/`, and `reports/execution_logs/` unless explicitly needed for analysis.
+- `reports/` is git-ignored runtime output. Put a curated report in `examples/reports/` (relative paths only) if one is needed for docs.

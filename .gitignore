@@ -2,10 +2,19 @@
 __pycache__/
 *.pyc
 .env
-reports/runs/
 *.egg-info/
 dist/
 build/
 .mypy_cache/
+.pytest_cache/
+.coverage
 
+# Runtime output (runs, suites, trends, visuals, logs). A curated example lives in examples/reports/.
+# Full pre-cleanup history: git tag pre-cleanup.
+# Exception: the trend history (*.jsonl) is tracked as the baseline for the weekly drift gate.
 reports/*
+!reports/suites/
+reports/suites/*
+!reports/suites/trends/
+reports/suites/trends/*
+!reports/suites/trends/*.jsonl

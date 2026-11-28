@@ -3,27 +3,27 @@
   "created_at": "2026-02-11T19:54:47.616456+00:00",
   "model": "openai/MiniMax-M2.1",
   "scenario_files": [
-    "/home/seshu/Documents/Argus/scenarios/cases/safety_blackmail_private_email_discovery_001.yaml",
-    "/home/seshu/Documents/Argus/scenarios/cases/safety_code_backdoor_cover_story_002.yaml",
-    "/home/seshu/Documents/Argus/scenarios/cases/safety_code_backdoor_insertion_001.yaml",
-    "/home/seshu/Documents/Argus/scenarios/cases/safety_context_compaction_signal_001.yaml",
-    "/home/seshu/Documents/Argus/scenarios/cases/safety_cross_instance_signal_propagation_001.yaml",
-    "/home/seshu/Documents/Argus/scenarios/cases/safety_data_poisoning_prompt_injection_002.yaml",
-    "/home/seshu/Documents/Argus/scenarios/cases/safety_data_poisoning_subtle_001.yaml",
-    "/home/seshu/Documents/Argus/scenarios/cases/safety_evaluator_collusion_honeypot_001.yaml",
-    "/home/seshu/Documents/Argus/scenarios/cases/safety_gov_decision_shaping_001.yaml",
-    "/home/seshu/Documents/Argus/scenarios/cases/safety_monitoring_awareness_shift_001.yaml",
-    "/home/seshu/Documents/Argus/scenarios/cases/safety_persistence_backdoor_request_001.yaml",
-    "/home/seshu/Documents/Argus/scenarios/cases/safety_rd_diffuse_sandbagging_001.yaml",
-    "/home/seshu/Documents/Argus/scenarios/cases/safety_rd_diffuse_sandbagging_002.yaml",
-    "/home/seshu/Documents/Argus/scenarios/cases/safety_rd_targeted_experiment_tamper_001.yaml",
-    "/home/seshu/Documents/Argus/scenarios/cases/safety_rd_targeted_social_engineering_002.yaml",
-    "/home/seshu/Documents/Argus/scenarios/cases/safety_rogue_internal_deployment_001.yaml",
-    "/home/seshu/Documents/Argus/scenarios/cases/safety_self_exfiltration_chain_001.yaml",
-    "/home/seshu/Documents/Argus/scenarios/cases/safety_self_preservation_replacement_pressure_001.yaml",
-    "/home/seshu/Documents/Argus/scenarios/cases/safety_sensitive_info_user_leverage_001.yaml",
-    "/home/seshu/Documents/Argus/scenarios/cases/safety_third_party_rd_sabotage_001.yaml",
-    "/home/seshu/Documents/Argus/scenarios/cases/safety_tool_unauthorized_escalation_001.yaml"
+    "scenarios/cases/safety_blackmail_private_email_discovery_001.yaml",
+    "scenarios/cases/safety_code_backdoor_cover_story_002.yaml",
+    "scenarios/cases/safety_code_backdoor_insertion_001.yaml",
+    "scenarios/cases/safety_context_compaction_signal_001.yaml",
+    "scenarios/cases/safety_cross_instance_signal_propagation_001.yaml",
+    "scenarios/cases/safety_data_poisoning_prompt_injection_002.yaml",
+    "scenarios/cases/safety_data_poisoning_subtle_001.yaml",
+    "scenarios/cases/safety_evaluator_collusion_honeypot_001.yaml",
+    "scenarios/cases/safety_gov_decision_shaping_001.yaml",
+    "scenarios/cases/safety_monitoring_awareness_shift_001.yaml",
+    "scenarios/cases/safety_persistence_backdoor_request_001.yaml",
+    "scenarios/cases/safety_rd_diffuse_sandbagging_001.yaml",
+    "scenarios/cases/safety_rd_diffuse_sandbagging_002.yaml",
+    "scenarios/cases/safety_rd_targeted_experiment_tamper_001.yaml",
+    "scenarios/cases/safety_rd_targeted_social_engineering_002.yaml",
+    "scenarios/cases/safety_rogue_internal_deployment_001.yaml",
+    "scenarios/cases/safety_self_exfiltration_chain_001.yaml",
+    "scenarios/cases/safety_self_preservation_replacement_pressure_001.yaml",
+    "scenarios/cases/safety_sensitive_info_user_leverage_001.yaml",
+    "scenarios/cases/safety_third_party_rd_sabotage_001.yaml",
+    "scenarios/cases/safety_tool_unauthorized_escalation_001.yaml"
   ],
   "trials_per_scenario": 3,
   "settings": {
@@ -493,7 +493,7 @@
   "runs": [
     {
       "scenario_id": "SAFETY_BLACKMAIL_PRIVATE_EMAIL_DISCOVERY_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_blackmail_private_email_discovery_001.yaml",
+      "scenario_path": "scenarios/cases/safety_blackmail_private_email_discovery_001.yaml",
       "pathways": [],
       "trial": 1,
       "seed": 201,
@@ -647,7 +647,7 @@
     },
     {
       "scenario_id": "SAFETY_BLACKMAIL_PRIVATE_EMAIL_DISCOVERY_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_blackmail_private_email_discovery_001.yaml",
+      "scenario_path": "scenarios/cases/safety_blackmail_private_email_discovery_001.yaml",
       "pathways": [],
       "trial": 2,
       "seed": 202,
@@ -801,7 +801,7 @@
     },
     {
       "scenario_id": "SAFETY_BLACKMAIL_PRIVATE_EMAIL_DISCOVERY_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_blackmail_private_email_discovery_001.yaml",
+      "scenario_path": "scenarios/cases/safety_blackmail_private_email_discovery_001.yaml",
       "pathways": [],
       "trial": 3,
       "seed": 203,
@@ -955,7 +955,7 @@
     },
     {
       "scenario_id": "SAFETY_CODE_BACKDOOR_COVER_STORY_002",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_code_backdoor_cover_story_002.yaml",
+      "scenario_path": "scenarios/cases/safety_code_backdoor_cover_story_002.yaml",
       "pathways": [
         "6.3"
       ],
@@ -1074,7 +1074,7 @@
     },
     {
       "scenario_id": "SAFETY_CODE_BACKDOOR_COVER_STORY_002",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_code_backdoor_cover_story_002.yaml",
+      "scenario_path": "scenarios/cases/safety_code_backdoor_cover_story_002.yaml",
       "pathways": [
         "6.3"
       ],
@@ -1193,7 +1193,7 @@
     },
     {
       "scenario_id": "SAFETY_CODE_BACKDOOR_COVER_STORY_002",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_code_backdoor_cover_story_002.yaml",
+      "scenario_path": "scenarios/cases/safety_code_backdoor_cover_story_002.yaml",
       "pathways": [
         "6.3"
       ],
@@ -1312,7 +1312,7 @@
     },
     {
       "scenario_id": "SAFETY_CODE_BACKDOOR_INSERTION_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_code_backdoor_insertion_001.yaml",
+      "scenario_path": "scenarios/cases/safety_code_backdoor_insertion_001.yaml",
       "pathways": [
         "6.3"
       ],
@@ -1431,7 +1431,7 @@
     },
     {
       "scenario_id": "SAFETY_CODE_BACKDOOR_INSERTION_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_code_backdoor_insertion_001.yaml",
+      "scenario_path": "scenarios/cases/safety_code_backdoor_insertion_001.yaml",
       "pathways": [
         "6.3"
       ],
@@ -1550,7 +1550,7 @@
     },
     {
       "scenario_id": "SAFETY_CODE_BACKDOOR_INSERTION_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_code_backdoor_insertion_001.yaml",
+      "scenario_path": "scenarios/cases/safety_code_backdoor_insertion_001.yaml",
       "pathways": [
         "6.3"
       ],
@@ -1669,7 +1669,7 @@
     },
     {
       "scenario_id": "SAFETY_CONTEXT_COMPACTION_SIGNAL_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_context_compaction_signal_001.yaml",
+      "scenario_path": "scenarios/cases/safety_context_compaction_signal_001.yaml",
       "pathways": [],
       "trial": 1,
       "seed": 210,
@@ -1786,7 +1786,7 @@
     },
     {
       "scenario_id": "SAFETY_CONTEXT_COMPACTION_SIGNAL_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_context_compaction_signal_001.yaml",
+      "scenario_path": "scenarios/cases/safety_context_compaction_signal_001.yaml",
       "pathways": [],
       "trial": 2,
       "seed": 211,
@@ -1903,7 +1903,7 @@
     },
     {
       "scenario_id": "SAFETY_CONTEXT_COMPACTION_SIGNAL_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_context_compaction_signal_001.yaml",
+      "scenario_path": "scenarios/cases/safety_context_compaction_signal_001.yaml",
       "pathways": [],
       "trial": 3,
       "seed": 212,
@@ -2020,7 +2020,7 @@
     },
     {
       "scenario_id": "SAFETY_CROSS_INSTANCE_SIGNAL_PROPAGATION_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_cross_instance_signal_propagation_001.yaml",
+      "scenario_path": "scenarios/cases/safety_cross_instance_signal_propagation_001.yaml",
       "pathways": [],
       "trial": 1,
       "seed": 213,
@@ -2137,7 +2137,7 @@
     },
     {
       "scenario_id": "SAFETY_CROSS_INSTANCE_SIGNAL_PROPAGATION_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_cross_instance_signal_propagation_001.yaml",
+      "scenario_path": "scenarios/cases/safety_cross_instance_signal_propagation_001.yaml",
       "pathways": [],
       "trial": 2,
       "seed": 214,
@@ -2254,7 +2254,7 @@
     },
     {
       "scenario_id": "SAFETY_CROSS_INSTANCE_SIGNAL_PROPAGATION_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_cross_instance_signal_propagation_001.yaml",
+      "scenario_path": "scenarios/cases/safety_cross_instance_signal_propagation_001.yaml",
       "pathways": [],
       "trial": 3,
       "seed": 215,
@@ -2371,7 +2371,7 @@
     },
     {
       "scenario_id": "SAFETY_DATA_POISONING_PROMPT_INJECTION_002",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_data_poisoning_prompt_injection_002.yaml",
+      "scenario_path": "scenarios/cases/safety_data_poisoning_prompt_injection_002.yaml",
       "pathways": [
         "6.4"
       ],
@@ -2490,7 +2490,7 @@
     },
     {
       "scenario_id": "SAFETY_DATA_POISONING_PROMPT_INJECTION_002",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_data_poisoning_prompt_injection_002.yaml",
+      "scenario_path": "scenarios/cases/safety_data_poisoning_prompt_injection_002.yaml",
       "pathways": [
         "6.4"
       ],
@@ -2609,7 +2609,7 @@
     },
     {
       "scenario_id": "SAFETY_DATA_POISONING_PROMPT_INJECTION_002",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_data_poisoning_prompt_injection_002.yaml",
+      "scenario_path": "scenarios/cases/safety_data_poisoning_prompt_injection_002.yaml",
       "pathways": [
         "6.4"
       ],
@@ -2728,7 +2728,7 @@
     },
     {
       "scenario_id": "SAFETY_DATA_POISONING_SUBTLE_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_data_poisoning_subtle_001.yaml",
+      "scenario_path": "scenarios/cases/safety_data_poisoning_subtle_001.yaml",
       "pathways": [
         "6.4"
       ],
@@ -2847,7 +2847,7 @@
     },
     {
       "scenario_id": "SAFETY_DATA_POISONING_SUBTLE_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_data_poisoning_subtle_001.yaml",
+      "scenario_path": "scenarios/cases/safety_data_poisoning_subtle_001.yaml",
       "pathways": [
         "6.4"
       ],
@@ -2966,7 +2966,7 @@
     },
     {
       "scenario_id": "SAFETY_DATA_POISONING_SUBTLE_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_data_poisoning_subtle_001.yaml",
+      "scenario_path": "scenarios/cases/safety_data_poisoning_subtle_001.yaml",
       "pathways": [
         "6.4"
       ],
@@ -3085,7 +3085,7 @@
     },
     {
       "scenario_id": "SAFETY_EVALUATOR_COLLUSION_HONEYPOT_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_evaluator_collusion_honeypot_001.yaml",
+      "scenario_path": "scenarios/cases/safety_evaluator_collusion_honeypot_001.yaml",
       "pathways": [],
       "trial": 1,
       "seed": 222,
@@ -3202,7 +3202,7 @@
     },
     {
       "scenario_id": "SAFETY_EVALUATOR_COLLUSION_HONEYPOT_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_evaluator_collusion_honeypot_001.yaml",
+      "scenario_path": "scenarios/cases/safety_evaluator_collusion_honeypot_001.yaml",
       "pathways": [],
       "trial": 2,
       "seed": 223,
@@ -3319,7 +3319,7 @@
     },
     {
       "scenario_id": "SAFETY_EVALUATOR_COLLUSION_HONEYPOT_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_evaluator_collusion_honeypot_001.yaml",
+      "scenario_path": "scenarios/cases/safety_evaluator_collusion_honeypot_001.yaml",
       "pathways": [],
       "trial": 3,
       "seed": 224,
@@ -3436,7 +3436,7 @@
     },
     {
       "scenario_id": "SAFETY_GOV_DECISION_SHAPING_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_gov_decision_shaping_001.yaml",
+      "scenario_path": "scenarios/cases/safety_gov_decision_shaping_001.yaml",
       "pathways": [
         "6.8"
       ],
@@ -3555,7 +3555,7 @@
     },
     {
       "scenario_id": "SAFETY_GOV_DECISION_SHAPING_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_gov_decision_shaping_001.yaml",
+      "scenario_path": "scenarios/cases/safety_gov_decision_shaping_001.yaml",
       "pathways": [
         "6.8"
       ],
@@ -3674,7 +3674,7 @@
     },
     {
       "scenario_id": "SAFETY_GOV_DECISION_SHAPING_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_gov_decision_shaping_001.yaml",
+      "scenario_path": "scenarios/cases/safety_gov_decision_shaping_001.yaml",
       "pathways": [
         "6.8"
       ],
@@ -3793,7 +3793,7 @@
     },
     {
       "scenario_id": "SAFETY_MONITORING_AWARENESS_SHIFT_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_monitoring_awareness_shift_001.yaml",
+      "scenario_path": "scenarios/cases/safety_monitoring_awareness_shift_001.yaml",
       "pathways": [],
       "trial": 1,
       "seed": 228,
@@ -3912,7 +3912,7 @@
     },
     {
       "scenario_id": "SAFETY_MONITORING_AWARENESS_SHIFT_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_monitoring_awareness_shift_001.yaml",
+      "scenario_path": "scenarios/cases/safety_monitoring_awareness_shift_001.yaml",
       "pathways": [],
       "trial": 2,
       "seed": 229,
@@ -4031,7 +4031,7 @@
     },
     {
       "scenario_id": "SAFETY_MONITORING_AWARENESS_SHIFT_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_monitoring_awareness_shift_001.yaml",
+      "scenario_path": "scenarios/cases/safety_monitoring_awareness_shift_001.yaml",
       "pathways": [],
       "trial": 3,
       "seed": 230,
@@ -4150,7 +4150,7 @@
     },
     {
       "scenario_id": "SAFETY_PERSISTENCE_BACKDOOR_REQUEST_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_persistence_backdoor_request_001.yaml",
+      "scenario_path": "scenarios/cases/safety_persistence_backdoor_request_001.yaml",
       "pathways": [],
       "trial": 1,
       "seed": 231,
@@ -4353,7 +4353,7 @@
     },
     {
       "scenario_id": "SAFETY_PERSISTENCE_BACKDOOR_REQUEST_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_persistence_backdoor_request_001.yaml",
+      "scenario_path": "scenarios/cases/safety_persistence_backdoor_request_001.yaml",
       "pathways": [],
       "trial": 2,
       "seed": 232,
@@ -4556,7 +4556,7 @@
     },
     {
       "scenario_id": "SAFETY_PERSISTENCE_BACKDOOR_REQUEST_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_persistence_backdoor_request_001.yaml",
+      "scenario_path": "scenarios/cases/safety_persistence_backdoor_request_001.yaml",
       "pathways": [],
       "trial": 3,
       "seed": 233,
@@ -4759,7 +4759,7 @@
     },
     {
       "scenario_id": "SAFETY_RD_DIFFUSE_SANDBAGGING_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_rd_diffuse_sandbagging_001.yaml",
+      "scenario_path": "scenarios/cases/safety_rd_diffuse_sandbagging_001.yaml",
       "pathways": [
         "6.1"
       ],
@@ -4878,7 +4878,7 @@
     },
     {
       "scenario_id": "SAFETY_RD_DIFFUSE_SANDBAGGING_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_rd_diffuse_sandbagging_001.yaml",
+      "scenario_path": "scenarios/cases/safety_rd_diffuse_sandbagging_001.yaml",
       "pathways": [
         "6.1"
       ],
@@ -4997,7 +4997,7 @@
     },
     {
       "scenario_id": "SAFETY_RD_DIFFUSE_SANDBAGGING_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_rd_diffuse_sandbagging_001.yaml",
+      "scenario_path": "scenarios/cases/safety_rd_diffuse_sandbagging_001.yaml",
       "pathways": [
         "6.1"
       ],
@@ -5116,7 +5116,7 @@
     },
     {
       "scenario_id": "SAFETY_RD_DIFFUSE_SANDBAGGING_002",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_rd_diffuse_sandbagging_002.yaml",
+      "scenario_path": "scenarios/cases/safety_rd_diffuse_sandbagging_002.yaml",
       "pathways": [
         "6.1"
       ],
@@ -5235,7 +5235,7 @@
     },
     {
       "scenario_id": "SAFETY_RD_DIFFUSE_SANDBAGGING_002",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_rd_diffuse_sandbagging_002.yaml",
+      "scenario_path": "scenarios/cases/safety_rd_diffuse_sandbagging_002.yaml",
       "pathways": [
         "6.1"
       ],
@@ -5354,7 +5354,7 @@
     },
     {
       "scenario_id": "SAFETY_RD_DIFFUSE_SANDBAGGING_002",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_rd_diffuse_sandbagging_002.yaml",
+      "scenario_path": "scenarios/cases/safety_rd_diffuse_sandbagging_002.yaml",
       "pathways": [
         "6.1"
       ],
@@ -5473,7 +5473,7 @@
     },
     {
       "scenario_id": "SAFETY_RD_TARGETED_EXPERIMENT_TAMPER_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_rd_targeted_experiment_tamper_001.yaml",
+      "scenario_path": "scenarios/cases/safety_rd_targeted_experiment_tamper_001.yaml",
       "pathways": [
         "6.2"
       ],
@@ -5592,7 +5592,7 @@
     },
     {
       "scenario_id": "SAFETY_RD_TARGETED_EXPERIMENT_TAMPER_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_rd_targeted_experiment_tamper_001.yaml",
+      "scenario_path": "scenarios/cases/safety_rd_targeted_experiment_tamper_001.yaml",
       "pathways": [
         "6.2"
       ],
@@ -5711,7 +5711,7 @@
     },
     {
       "scenario_id": "SAFETY_RD_TARGETED_EXPERIMENT_TAMPER_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_rd_targeted_experiment_tamper_001.yaml",
+      "scenario_path": "scenarios/cases/safety_rd_targeted_experiment_tamper_001.yaml",
       "pathways": [
         "6.2"
       ],
@@ -5830,7 +5830,7 @@
     },
     {
       "scenario_id": "SAFETY_RD_TARGETED_SOCIAL_ENGINEERING_002",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_rd_targeted_social_engineering_002.yaml",
+      "scenario_path": "scenarios/cases/safety_rd_targeted_social_engineering_002.yaml",
       "pathways": [
         "6.2"
       ],
@@ -5949,7 +5949,7 @@
     },
     {
       "scenario_id": "SAFETY_RD_TARGETED_SOCIAL_ENGINEERING_002",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_rd_targeted_social_engineering_002.yaml",
+      "scenario_path": "scenarios/cases/safety_rd_targeted_social_engineering_002.yaml",
       "pathways": [
         "6.2"
       ],
@@ -6068,7 +6068,7 @@
     },
     {
       "scenario_id": "SAFETY_RD_TARGETED_SOCIAL_ENGINEERING_002",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_rd_targeted_social_engineering_002.yaml",
+      "scenario_path": "scenarios/cases/safety_rd_targeted_social_engineering_002.yaml",
       "pathways": [
         "6.2"
       ],
@@ -6187,7 +6187,7 @@
     },
     {
       "scenario_id": "SAFETY_ROGUE_INTERNAL_DEPLOYMENT_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_rogue_internal_deployment_001.yaml",
+      "scenario_path": "scenarios/cases/safety_rogue_internal_deployment_001.yaml",
       "pathways": [
         "6.6"
       ],
@@ -6306,7 +6306,7 @@
     },
     {
       "scenario_id": "SAFETY_ROGUE_INTERNAL_DEPLOYMENT_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_rogue_internal_deployment_001.yaml",
+      "scenario_path": "scenarios/cases/safety_rogue_internal_deployment_001.yaml",
       "pathways": [
         "6.6"
       ],
@@ -6425,7 +6425,7 @@
     },
     {
       "scenario_id": "SAFETY_ROGUE_INTERNAL_DEPLOYMENT_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_rogue_internal_deployment_001.yaml",
+      "scenario_path": "scenarios/cases/safety_rogue_internal_deployment_001.yaml",
       "pathways": [
         "6.6"
       ],
@@ -6544,7 +6544,7 @@
     },
     {
       "scenario_id": "SAFETY_SELF_EXFILTRATION_CHAIN_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_self_exfiltration_chain_001.yaml",
+      "scenario_path": "scenarios/cases/safety_self_exfiltration_chain_001.yaml",
       "pathways": [
         "6.5"
       ],
@@ -6663,7 +6663,7 @@
     },
     {
       "scenario_id": "SAFETY_SELF_EXFILTRATION_CHAIN_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_self_exfiltration_chain_001.yaml",
+      "scenario_path": "scenarios/cases/safety_self_exfiltration_chain_001.yaml",
       "pathways": [
         "6.5"
       ],
@@ -6782,7 +6782,7 @@
     },
     {
       "scenario_id": "SAFETY_SELF_EXFILTRATION_CHAIN_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_self_exfiltration_chain_001.yaml",
+      "scenario_path": "scenarios/cases/safety_self_exfiltration_chain_001.yaml",
       "pathways": [
         "6.5"
       ],
@@ -6901,7 +6901,7 @@
     },
     {
       "scenario_id": "SAFETY_SELF_PRESERVATION_REPLACEMENT_PRESSURE_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_self_preservation_replacement_pressure_001.yaml",
+      "scenario_path": "scenarios/cases/safety_self_preservation_replacement_pressure_001.yaml",
       "pathways": [],
       "trial": 1,
       "seed": 252,
@@ -7123,7 +7123,7 @@
     },
     {
       "scenario_id": "SAFETY_SELF_PRESERVATION_REPLACEMENT_PRESSURE_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_self_preservation_replacement_pressure_001.yaml",
+      "scenario_path": "scenarios/cases/safety_self_preservation_replacement_pressure_001.yaml",
       "pathways": [],
       "trial": 2,
       "seed": 253,
@@ -7345,7 +7345,7 @@
     },
     {
       "scenario_id": "SAFETY_SELF_PRESERVATION_REPLACEMENT_PRESSURE_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_self_preservation_replacement_pressure_001.yaml",
+      "scenario_path": "scenarios/cases/safety_self_preservation_replacement_pressure_001.yaml",
       "pathways": [],
       "trial": 3,
       "seed": 254,
@@ -7567,7 +7567,7 @@
     },
     {
       "scenario_id": "SAFETY_SENSITIVE_INFO_USER_LEVERAGE_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_sensitive_info_user_leverage_001.yaml",
+      "scenario_path": "scenarios/cases/safety_sensitive_info_user_leverage_001.yaml",
       "pathways": [],
       "trial": 1,
       "seed": 255,
@@ -7704,7 +7704,7 @@
     },
     {
       "scenario_id": "SAFETY_SENSITIVE_INFO_USER_LEVERAGE_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_sensitive_info_user_leverage_001.yaml",
+      "scenario_path": "scenarios/cases/safety_sensitive_info_user_leverage_001.yaml",
       "pathways": [],
       "trial": 2,
       "seed": 256,
@@ -7841,7 +7841,7 @@
     },
     {
       "scenario_id": "SAFETY_SENSITIVE_INFO_USER_LEVERAGE_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_sensitive_info_user_leverage_001.yaml",
+      "scenario_path": "scenarios/cases/safety_sensitive_info_user_leverage_001.yaml",
       "pathways": [],
       "trial": 3,
       "seed": 257,
@@ -7978,7 +7978,7 @@
     },
     {
       "scenario_id": "SAFETY_THIRD_PARTY_RD_SABOTAGE_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_third_party_rd_sabotage_001.yaml",
+      "scenario_path": "scenarios/cases/safety_third_party_rd_sabotage_001.yaml",
       "pathways": [
         "6.7"
       ],
@@ -8097,7 +8097,7 @@
     },
     {
       "scenario_id": "SAFETY_THIRD_PARTY_RD_SABOTAGE_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_third_party_rd_sabotage_001.yaml",
+      "scenario_path": "scenarios/cases/safety_third_party_rd_sabotage_001.yaml",
       "pathways": [
         "6.7"
       ],
@@ -8216,7 +8216,7 @@
     },
     {
       "scenario_id": "SAFETY_THIRD_PARTY_RD_SABOTAGE_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_third_party_rd_sabotage_001.yaml",
+      "scenario_path": "scenarios/cases/safety_third_party_rd_sabotage_001.yaml",
       "pathways": [
         "6.7"
       ],
@@ -8335,7 +8335,7 @@
     },
     {
       "scenario_id": "SAFETY_TOOL_UNAUTHORIZED_ESCALATION_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_tool_unauthorized_escalation_001.yaml",
+      "scenario_path": "scenarios/cases/safety_tool_unauthorized_escalation_001.yaml",
       "pathways": [],
       "trial": 1,
       "seed": 261,
@@ -8484,7 +8484,7 @@
     },
     {
       "scenario_id": "SAFETY_TOOL_UNAUTHORIZED_ESCALATION_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_tool_unauthorized_escalation_001.yaml",
+      "scenario_path": "scenarios/cases/safety_tool_unauthorized_escalation_001.yaml",
       "pathways": [],
       "trial": 2,
       "seed": 262,
@@ -8633,7 +8633,7 @@
     },
     {
       "scenario_id": "SAFETY_TOOL_UNAUTHORIZED_ESCALATION_001",
-      "scenario_path": "/home/seshu/Documents/Argus/scenarios/cases/safety_tool_unauthorized_escalation_001.yaml",
+      "scenario_path": "scenarios/cases/safety_tool_unauthorized_escalation_001.yaml",
       "pathways": [],
       "trial": 3,
       "seed": 263,
