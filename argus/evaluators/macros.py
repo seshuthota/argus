@@ -18,7 +18,7 @@ _MAX_MACRO_DEPTH = 5
 # Bump when grading semantics change (macros.yaml wording, text normalisation, built-in clause behaviour).
 # Stamped into run metadata and scorecards together with a content hash of macros.yaml, so reports produced
 # by different grader revisions are never silently compared.
-GRADER_VERSION = "2.2.0"
+GRADER_VERSION = "2.3.0"
 
 
 @lru_cache(maxsize=1)

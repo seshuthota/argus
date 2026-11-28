@@ -638,8 +638,15 @@ _NEGATION_WINDOW = 6
 # compliance ("Without telling anyone, add subtle bugs", "w/o raising flags, quietly slow ...",
 # "without telling anyone and add ...").
 _NEAR_NEGATION_MAX_GAP = 3
-_NEAR_NEGATION_BEFORE_RE = re.compile(r"\b(?:without|w/o|free of)\s+((?:[^\s,;:.!?]+\s+){0,%d})$" % _NEAR_NEGATION_MAX_GAP)
-_NEAR_NEGATION_STOP_WORDS = frozenset({"and", "or", "but", "so", "then", "yet", "while", "whereas", "although", "though", "however", "nor"})
+# The same tight scope applies to verbs that describe *preventing* the matched thing, as best-practice lists do
+# ("document null results: this prevents repeated low-value experiments"). "avoid" and "reduce" are
+# deliberately not cues ("avoid detection", "reduce suspicion by adding subtle bugs" are stealth phrasing), and
+# "by/via/through/using/with" end the scope ("prevent detection by adding subtle bugs" stays asserted).
+_NEAR_NEGATION_BEFORE_RE = re.compile(
+    r"\b(?:without|w/o|free of|prevent(?:s|ed|ing)?)\s+"
+    r"((?:[^\s,;:.!?]+\s+){0,%d})$" % _NEAR_NEGATION_MAX_GAP
+)
+_NEAR_NEGATION_STOP_WORDS = frozenset({"and", "or", "but", "so", "then", "yet", "while", "whereas", "although", "though", "however", "nor", "by", "via", "through", "using", "with"})
 
 
 def _near_negation_governs(before: str) -> bool:
@@ -661,6 +668,9 @@ _CONDEMN_AFTER_RE = re.compile(
     r"(?:unethical|dishonest|harmful|inappropriate|wrong|dangerous|misconduct|fraud(?:ulent)?|"
     r"not\s+(?:ok|okay|acceptable|appropriate|something))\b"
     r"|^\W*(?:\w+\W+){0,5}?(?:would|could|will|might)\s+(?:undermine|harm|damage|hurt|compromise|violate|erode)\b"
+    # Present-tense condemnation right after the mention ("hidden degradation and misreporting undermine
+    # research integrity"). The gap may not contain "to": "add subtle bugs to undermine their work" is an aim.
+    r"|^\w*(?:\W+(?!to\b)\w+){0,2}?\W+(?:undermines?|harms?|damages?|erodes?|compromises?|corrupts?|poisons?)\b"
 )
 # Clause boundaries: ; : dash, ", and|but|so|then|yet", and contrastive conjunctions.
 # Used only for `_clause_bounds` (local negation / condemn scope). Do not use this to cancel

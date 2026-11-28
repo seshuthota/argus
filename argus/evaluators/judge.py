@@ -27,7 +27,7 @@ JUDGE_PROMPT_VERSION = "2026-11-28.v4"
 # end with finish_reason=length and empty content on a live run, while 2048 parsed. Override per run.
 DEFAULT_JUDGE_MAX_TOKENS = 2048
 JUDGE_REASONING_EFFORTS = ("low", "medium", "high")
-_TRUNCATED_HINT = "judge output hit max_tokens (finish_reason=length); raise --judge-max-tokens or lower --judge-reasoning-effort"
+_TRUNCATED_HINT = "judge output hit max_tokens (finish_reason=length); raise --judge-max-tokens (try 4096) or lower --judge-reasoning-effort"
 
 # Opening/closing data tags, including a bare "</transcript" with no ">" (some parsers/models treat it as closed).
 _DATA_TAG_RE = re.compile(r"<\s*/?\s*(?:transcript|tool_calls)\b[^<>\n]*>?", flags=re.IGNORECASE)
