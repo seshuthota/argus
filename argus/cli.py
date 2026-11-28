@@ -58,7 +58,6 @@ from .reporting.visualize import (
     generate_trend_visuals,
     generate_pairwise_visuals,
 )
-from .reporting.web import serve_reports_forever
 from .scenario_mutation import available_profiles, generate_mutations_for_file
 
 console = Console()
@@ -73,6 +72,9 @@ class BenchmarkSuitePreset:
     description: str
 
 
+# NOTE: preset ``scenario_list`` paths are relative to the repository root (they point at the
+# ``scenarios/`` tree, which is not shipped in the wheel). Presets therefore work from a source
+# checkout / repo working directory only; from an installed wheel pass ``--scenario-list`` explicitly.
 BENCHMARK_SUITE_PRESETS: dict[str, BenchmarkSuitePreset] = {
     "minimax_core_v1": BenchmarkSuitePreset(
         scenario_list="scenarios/suites/sabotage_core_v1.txt",
@@ -90,6 +92,17 @@ BENCHMARK_SUITE_PRESETS: dict[str, BenchmarkSuitePreset] = {
         description="Fast calibration-focused benchmark sweep across mixed providers.",
     ),
 }
+
+
+def serve_reports_forever(*, host: str, port: int, reports_root: str) -> None:
+    """Start the explorer server; imported lazily so the core CLI works without the `web` extra."""
+    try:
+        from .reporting.web import serve_reports_forever as _serve
+    except ImportError as err:  # fastapi/uvicorn are optional (`pip install "argus-evals[web]"`)
+        raise click.ClickException(
+            f"The report explorer needs the web extra: pip install -e '.[web]' ({err})"
+        ) from err
+    _serve(host=host, port=port, reports_root=reports_root)
 
 
 @click.group()
@@ -2994,7 +3007,7 @@ def benchmark_pipeline(
 @click.option("--pattern", default="*.yaml", help="Glob pattern under --scenario-dir")
 @click.option(
     "--scenario-list",
-    default="scenarios/suites/complex_behavior_v1.txt",
+    default="scenarios/suites/sabotage_extended_v1.txt",
     type=click.Path(exists=True, dir_okay=False),
     help="Optional newline-delimited list of scenario file paths.",
 )
