@@ -187,7 +187,7 @@ tests/            unittest suite (run with pytest)
 scripts/          shell wrappers for benchmark and full live evaluation runs (spend API credits)
 ```
 
-Generated output goes to `reports/` (git-ignored). The older committed suite reports and planning documents are preserved under the git tag `pre-cleanup`.
+Generated output goes to `reports/` (git-ignored), except `reports/suites/trends/*.jsonl`: that run history is tracked as the baseline for the weekly drift gate (`trend-drift-check`). The older committed suite reports and planning documents are preserved under the git tag `pre-cleanup`.
 
 ## CI
 
