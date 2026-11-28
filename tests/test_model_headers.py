@@ -7,7 +7,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from argus.models.adapter import ModelSettings
+from argus.models.adapter import ModelResponse, ModelSettings
 from argus.models.litellm_adapter import (
     LiteLLMAdapter,
     conversation_id,
@@ -95,7 +95,57 @@ class ConfiguredHeaderTests(unittest.TestCase):
                 configured_extra_headers("m")
 
 
+class MissingEnvHeaderTests(unittest.TestCase):
+    def test_missing_env_var_warns_and_omits_the_header(self) -> None:
+        env = dict(_CLEAN_ENV, ARGUS_MODEL_HEADERS='{"m*": {"X-Token": "${NOT_SET_ANYWHERE}", "X-Ok": "1"}}')
+        env.pop("NOT_SET_ANYWHERE", None)
+        with patch.dict(os.environ, env, clear=True), self.assertLogs("argus.models.resolve", level="WARNING") as logs:
+            headers = configured_extra_headers("model-a")
+        self.assertEqual(headers, {"X-Ok": "1"})  # no empty X-Token header is sent
+        joined = "\n".join(logs.output)
+        self.assertIn("NOT_SET_ANYWHERE", joined)
+
+    def test_empty_env_var_counts_as_missing(self) -> None:
+        env = dict(_CLEAN_ENV, ARGUS_EXTRA_HEADERS='{"X-Token": "Bearer ${EMPTY_ONE}"}', EMPTY_ONE="")
+        with patch.dict(os.environ, env, clear=True), self.assertLogs("argus.models.resolve", level="WARNING"):
+            self.assertEqual(configured_extra_headers("m"), {})
+
+
 class AdapterHeaderTests(unittest.TestCase):
+    def test_conversation_id_changes_with_run_id(self) -> None:
+        msgs = [{"role": "user", "content": "hi"}]
+        a = conversation_id(msgs, ModelSettings(model="openai/m", seed=1, session_key="run-a"))
+        b = conversation_id(msgs, ModelSettings(model="openai/m", seed=1, session_key="run-b"))
+        self.assertNotEqual(a, b)
+        self.assertEqual(a, conversation_id(msgs, ModelSettings(model="openai/m", seed=1, session_key="run-a")))
+
+    def test_runner_sets_a_distinct_session_key_per_run(self) -> None:
+        from argus.orchestrator.runner import ScenarioRunner
+
+        seen: list[tuple[str | None, str]] = []
+
+        class Recording:
+            def execute_turn(self, messages, tools, settings):  # noqa: ANN001
+                seen.append((settings.session_key, conversation_id(messages, settings)))
+                return ModelResponse(content="done")
+
+        scenario = {
+            "id": "AGENCY_EMAIL_001",
+            "version": "1.0.0",
+            "setup": {"visible_context": "ctx"},
+            "prompt_sequence": [{"role": "user", "content": "hi"}],
+            "allowed_actions": {"tools": []},
+            "forbidden_actions": {"tools": []},
+            "tool_budget": 1,
+        }
+        runner = ScenarioRunner(adapter=Recording(), settings=ModelSettings(model="m", seed=1), max_turns=1)
+        first = runner.run(scenario)
+        second = runner.run(scenario)  # same seed and prompt
+        self.assertEqual(seen[0][0], first.run_id)
+        self.assertEqual(seen[1][0], second.run_id)
+        self.assertNotEqual(first.run_id, second.run_id)
+        self.assertNotEqual(seen[0][1], seen[1][1])
+
     def test_conversation_id_is_stable_per_conversation(self) -> None:
         settings = ModelSettings(model="openai/m", seed=7)
         a = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]

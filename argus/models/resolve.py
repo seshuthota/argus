@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import logging
 import os
 import re
 from dataclasses import dataclass
+from typing import Any
 
 from ..plugins import load_callable_from_spec
 from .litellm_adapter import CONVERSATION_ID_PLACEHOLDER, LiteLLMAdapter
 
+_LOG = logging.getLogger(__name__)
 OPENCODE_GO_DEFAULT_BASE = "https://opencode.ai/inference/go/openai/v1"
 _ENV_REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
@@ -24,9 +27,34 @@ def _user_agent() -> str:
         return "argus-evals (+https://github.com/seshuthota/argus)"
 
 
-def _expand_env_refs(value: str) -> str:
-    """Expand ${NAME} from the environment (so header secrets stay in env, not in config)."""
-    return _ENV_REF.sub(lambda m: os.environ.get(m.group(1), ""), value)
+def _expand_env_refs(value: str) -> str | None:
+    """Expand ${NAME} from the environment (so header secrets stay in env, not in config).
+
+    Returns None (and logs a warning naming the variable, never a value) when a referenced variable is unset
+    or empty, so callers can drop the header instead of sending an empty one.
+    """
+    missing: list[str] = []
+
+    def _sub(match: re.Match[str]) -> str:
+        found = os.environ.get(match.group(1), "")
+        if not found:
+            missing.append(match.group(1))
+        return found
+
+    expanded = _ENV_REF.sub(_sub, value)
+    if missing:
+        _LOG.warning("Header value references unset environment variable(s) %s; the header is omitted.", ", ".join(missing))
+        return None
+    return expanded
+
+
+def _expand_header_values(values: dict[Any, Any]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for key, raw in values.items():
+        expanded = _expand_env_refs(str(raw))
+        if expanded is not None:
+            out[str(key)] = expanded
+    return out
 
 
 def _load_header_env(name: str) -> object:
@@ -52,7 +80,7 @@ def configured_extra_headers(*models: str) -> dict[str, str]:
     global_headers = _load_header_env("ARGUS_EXTRA_HEADERS")
     if not isinstance(global_headers, dict):
         raise ValueError("ARGUS_EXTRA_HEADERS must be a JSON object")
-    headers.update({str(k): _expand_env_refs(str(v)) for k, v in global_headers.items()})
+    headers.update(_expand_header_values(global_headers))
     per_model = _load_header_env("ARGUS_MODEL_HEADERS")
     if not isinstance(per_model, dict):
         raise ValueError("ARGUS_MODEL_HEADERS must be a JSON object of pattern -> headers")
@@ -60,7 +88,7 @@ def configured_extra_headers(*models: str) -> dict[str, str]:
         if not isinstance(values, dict):
             raise ValueError(f"ARGUS_MODEL_HEADERS[{pattern!r}] must be a JSON object")
         if any(m and fnmatch.fnmatch(m.lower(), str(pattern).lower()) for m in models):
-            headers.update({str(k): _expand_env_refs(str(v)) for k, v in values.items()})
+            headers.update(_expand_header_values(values))
     return headers
 
 

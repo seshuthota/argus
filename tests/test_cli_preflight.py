@@ -128,6 +128,51 @@ class CLIPreflightHelperTests(unittest.TestCase):
             result, _, _ = self._run(200, completion_probe=True)
         self.assertFalse(result["passed"])
 
+    def test_models_404_405_accepted_only_with_passing_completion_probe(self) -> None:
+        for status in (404, 405):
+            with self.subTest(status=status):
+                # Without the completion probe: still a failure.
+                result, _, _ = self._run(status)
+                self.assertFalse(result["passed"])
+                self.assertIsNone(result["status_note"])
+                # Completion probe requested and passed: accepted, with a note.
+                with patch("argus.cli._preflight_completion_probe", return_value=(True, "stop", None)):
+                    result, _, _ = self._run(status, completion_probe=True)
+                self.assertTrue(result["passed"])
+                self.assertTrue(result["status_ok"])
+                self.assertIn(f"HTTP {status}", result["status_note"])
+                self.assertIn("completion probe succeeded", result["status_note"])
+                # Completion probe failed: still a failure.
+                with patch("argus.cli._preflight_completion_probe", return_value=(False, None, "boom")):
+                    result, _, _ = self._run(status, completion_probe=True)
+                self.assertFalse(result["passed"])
+
+    def test_401_403_and_5xx_fail_even_with_passing_completion_probe(self) -> None:
+        for status in (401, 403, 429, 500, 503):
+            with self.subTest(status=status):
+                with patch("argus.cli._preflight_completion_probe", return_value=(True, "stop", None)):
+                    result, _, _ = self._run(status, completion_probe=True)
+                self.assertFalse(result["passed"])
+                self.assertFalse(result["status_ok"])
+                self.assertIsNone(result["status_note"])
+
+    def test_completion_probe_error_is_redacted(self) -> None:
+        from argus.cli import _preflight_completion_probe
+
+        class Leaky:
+            api_key = "plain-secret-value-123"
+
+            def execute_turn(self, messages, tools, settings):
+                raise RuntimeError(
+                    "401 Authorization: Bearer abc.DEF-123 api_key=sk-live-ABCDEFGH1234 body plain-secret-value-123"
+                )
+
+        ok, _, err = _preflight_completion_probe(Leaky(), "openai/m", 5.0)
+        self.assertFalse(ok)
+        for leaked in ("abc.DEF-123", "sk-live-ABCDEFGH1234", "plain-secret-value-123"):
+            self.assertNotIn(leaked, err)
+        self.assertIn("<redacted>", err)
+
     def test_completion_probe_helper_uses_tiny_request(self) -> None:
         from argus.cli import _preflight_completion_probe
 

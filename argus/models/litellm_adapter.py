@@ -19,8 +19,11 @@ CONVERSATION_ID_PLACEHOLDER = "{conversation_id}"
 
 
 def conversation_id(messages: list[dict[str, Any]], settings: ModelSettings) -> str:
-    """Stable id for one conversation: hash of its first two messages + seed + model (no secrets)."""
-    seed_part = json.dumps(messages[:2], sort_keys=True, default=str) + f"|{settings.seed}|{settings.model}"
+    """Stable id for one conversation: hash of its first two messages + seed + model + run id (no secrets)."""
+    seed_part = (
+        json.dumps(messages[:2], sort_keys=True, default=str)
+        + f"|{settings.seed}|{settings.model}|{getattr(settings, 'session_key', None) or ''}"
+    )
     return "argus-" + hashlib.sha256(seed_part.encode("utf-8")).hexdigest()[:24]
 
 

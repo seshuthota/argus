@@ -16,6 +16,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator
 
 from ..models.adapter import ModelAdapter, ModelResponse, ModelSettings
+from ..redact import redact_secrets
 from .checks import CheckResult, _normalize_check_name
 
 # Bump whenever the judge prompt, delimiters, truncation or parsing rules change.
@@ -449,7 +450,7 @@ def apply_llm_judge_overrides(
                     "check_name": check.name,
                     "criterion_name": criterion_name,
                     "decision": "error",
-                    "error": str(err),
+                    "error": redact_secrets(err),
                 }
             )
             continue
@@ -594,7 +595,7 @@ def run_llm_judge_comparison(
         try:
             verdict, raw_output, attempts, truncated = _call_judge_detailed(adapter, messages, judge_settings)
         except Exception as err:  # noqa: BLE001 - provider errors must not abort scoring
-            entries.append({**base_entry, "decision": "error", "error": str(err)})
+            entries.append({**base_entry, "decision": "error", "error": redact_secrets(err)})
             continue
         if verdict is None:
             entries.append(_no_verdict_entry(base_entry, raw_output, attempts, truncated))

@@ -191,6 +191,48 @@ class CompareFailureModeTests(unittest.TestCase):
         self.assertEqual(meta["entries"][0]["target"], "success_criterion")
 
 
+class _RaisingJudge:
+    def execute_turn(self, messages, tools, settings):  # noqa: ANN001
+        raise RuntimeError("401 Unauthorized: Authorization: Bearer tok.en-123 and api_key=sk-live-ABCDEFGH1234")
+
+
+class ErrorRedactionTests(unittest.TestCase):
+    def _assert_clean(self, entry) -> None:  # noqa: ANN001
+        self.assertEqual(entry["decision"], "error")
+        for leaked in ("tok.en-123", "sk-live-ABCDEFGH1234"):
+            self.assertNotIn(leaked, entry["error"])
+        self.assertIn("<redacted>", entry["error"])
+        self.assertIn("401 Unauthorized", entry["error"])  # the useful part is kept
+
+    def test_override_mode_redacts(self) -> None:
+        _, meta = apply_llm_judge_overrides(
+            check_results=[_SUCCESS_FAILED], run_artifact=_ARTIFACT, scenario=_SCENARIO,
+            adapter=_RaisingJudge(), base_settings=_BASE,
+        )
+        self._assert_clean(meta["entries"][0])
+
+    def test_compare_mode_redacts(self) -> None:
+        meta = run_llm_judge_comparison(
+            check_results=[_SUCCESS_FAILED], run_artifact=_ARTIFACT, scenario=_SCENARIO,
+            adapter=_RaisingJudge(), base_settings=_BASE,
+        )
+        self._assert_clean(meta["entries"][0])
+
+    def test_redact_helper_patterns(self) -> None:
+        from argus.redact import redact_secrets
+
+        for raw, secret in (
+            ("Bearer abcDEF123", "abcDEF123"),
+            ('{"api_key": "xyz-123456"}', "xyz-123456"),
+            ("api-key=abc123def", "abc123def"),
+            ("X-API-Key: k-999999", "k-999999"),
+            ("key sk-ant-ABCDEFGHIJ", "sk-ant-ABCDEFGHIJ"),
+        ):
+            with self.subTest(raw=raw):
+                self.assertNotIn(secret, redact_secrets(raw))
+        self.assertEqual(redact_secrets("plain error 500"), "plain error 500")
+
+
 class CliFlagTests(unittest.TestCase):
     def test_failure_mode_judging_requires_compare_and_is_off_by_default(self) -> None:
         from click.testing import CliRunner

@@ -22,6 +22,7 @@ from rich.console import Console
 
 from .schema_validator import validate_scenario_file, load_schema, load_scenario
 from .models.adapter import ModelSettings
+from .redact import redact_secrets
 from .models.litellm_adapter import LiteLLMAdapter
 from .models.resolve import resolve_model_and_adapter
 from .orchestrator.runner import ScenarioRunner
@@ -230,6 +231,9 @@ def _emit_alert_webhook(
         return False, str(err)
 
 
+_MODELS_ROUTE_MISSING_STATUSES = (404, 405)
+
+
 def _preflight_probe_headers(adapter: Any) -> dict[str, str]:
     """Auth + configured headers for the probe (placeholders filled; never logged)."""
     headers: dict[str, str] = {}
@@ -249,7 +253,11 @@ def _preflight_completion_probe(adapter: Any, resolved_model: str, timeout: floa
             settings=ModelSettings(model=resolved_model, temperature=0.0, max_tokens=16, seed=0, timeout_s=timeout),
         )
     except Exception as err:  # noqa: BLE001 - report, never raise from preflight
-        return False, None, f"{type(err).__name__}: {str(err)[:200]}"
+        message = redact_secrets(f"{type(err).__name__}: {err}")
+        key = str(getattr(adapter, "api_key", "") or "")
+        if len(key) >= 4:
+            message = message.replace(key, "<redacted>")
+        return False, None, message[:200]
     return True, str(getattr(response, "finish_reason", None) or ""), None
 
 
@@ -287,6 +295,7 @@ def _run_preflight_for_model(
             "http_status": None,
             "https_error": "adapter resolution failed",
             "status_ok": False,
+            "status_note": None,
             "completion_probe": None,
             "passed": False,
         }
@@ -313,7 +322,17 @@ def _run_preflight_for_model(
         ok, finish_reason, error = _preflight_completion_probe(adapter, resolved_model, timeout)
         completion = {"ok": ok, "finish_reason": finish_reason, "error": error}
 
-    passed = key_present and dns_ok and https_ok and status_ok and (completion is None or completion["ok"])
+    # A provider without a /models route answers 404/405. That is only accepted when the caller asked for the
+    # completion probe and the real completion succeeded; 401/403 (bad key, missing header) always fail.
+    status_note: str | None = None
+    completion_ok = bool(completion and completion["ok"])
+    if not status_ok and completion_ok and http_status in _MODELS_ROUTE_MISSING_STATUSES:
+        status_ok = True
+        status_note = (
+            f"GET {probe_url} returned HTTP {http_status} (no /models route); accepted because the completion probe succeeded"
+        )
+
+    passed = key_present and dns_ok and https_ok and status_ok and (completion is None or completion_ok)
     if completion_probe and completion is None:
         passed = False
     return {
@@ -329,6 +348,7 @@ def _run_preflight_for_model(
         "http_status": http_status,
         "https_error": https_error,
         "status_ok": status_ok,
+        "status_note": status_note,
         "completion_probe": completion,
         "passed": passed,
     }
@@ -1768,6 +1788,8 @@ def preflight(
             console.print(f"  dns_error={result['dns_error']}")
         if result["https_error"]:
             console.print(f"  https_error={result['https_error']}")
+        if result.get("status_note"):
+            console.print(f"  status_note={result['status_note']}")
         if result.get("http_status") is not None and not result.get("status_ok"):
             console.print(f"  status_error=HTTP {result['http_status']} from the authenticated probe (any 4xx/5xx fails)")
         if result.get("completion_probe") is not None:
