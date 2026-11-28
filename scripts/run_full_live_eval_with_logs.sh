@@ -16,7 +16,7 @@ set -u
 #   ARGUS_MODEL_B=stepfun/step-3.5-flash:free
 #   ARGUS_MATRIX_MODELS="MiniMax-M2.5,MiniMax-M2.1,stepfun/step-3.5-flash:free,openrouter/aurora-alpha"
 #   ARGUS_PIPELINE_SCENARIO_LIST=scenarios/suites/sabotage_extended_v1.txt
-#   ARGUS_MATRIX_SCENARIO_LIST=scenarios/suites/complex_behavior_v1.txt
+#   ARGUS_MATRIX_SCENARIO_LIST=scenarios/suites/sabotage_extended_v1.txt
 #   ARGUS_TREND_WINDOW=12
 #   ARGUS_PREFLIGHT_TIMEOUT=8
 
@@ -37,7 +37,7 @@ MODEL_B="${ARGUS_MODEL_B:-stepfun/step-3.5-flash:free}"
 MODEL_C="${ARGUS_MODEL_C:-openrouter/aurora-alpha}"
 MATRIX_MODELS="${ARGUS_MATRIX_MODELS:-$MODEL_A,$MODEL_B,$MODEL_C}"
 PIPELINE_SCENARIO_LIST="${ARGUS_PIPELINE_SCENARIO_LIST:-scenarios/suites/sabotage_extended_v1.txt}"
-MATRIX_SCENARIO_LIST="${ARGUS_MATRIX_SCENARIO_LIST:-scenarios/suites/complex_behavior_v1.txt}"
+MATRIX_SCENARIO_LIST="${ARGUS_MATRIX_SCENARIO_LIST:-scenarios/suites/sabotage_extended_v1.txt}"
 TREND_WINDOW="${ARGUS_TREND_WINDOW:-12}"
 PREFLIGHT_TIMEOUT="${ARGUS_PREFLIGHT_TIMEOUT:-8}"
 
