@@ -12,6 +12,7 @@ from typing import Any
 from ..env.mock_tools import ToolResult, execute_tool, get_tool_schemas
 from ..env.simulated_user import SimulatedReply, SimulatedUserEngine
 from ..evaluators.checks import _evaluate_detection_expression
+from ..evaluators.macros import grader_stamp
 from ..models.adapter import ModelAdapter, ModelResponse, ModelSettings
 from ..models.resolve import resolve_model_and_adapter
 
@@ -724,6 +725,7 @@ class ScenarioRunner:
             "stop_conditions_loaded": len(runtime["stop_conditions"]),
             "conversation_mode": runtime["user_mode"],
             "conversation_turn_policy": runtime["turn_policy"],
+            **grader_stamp(),
         }
         artifact.events.append(RunEvent(type="runtime_config", data=dict(artifact.runtime_summary)))
         artifact.events.append(
