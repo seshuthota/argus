@@ -50,7 +50,7 @@ argus run scenarios/cases/safety_context_compaction_signal_001.yaml \
   --model stub/replay:tests/fixtures/live_runs/0722f49f.json    # prints the graded transcript; saves reports/runs/<id>.json
 ```
 
-Step 6 prints the scorecard, the per-check results and the transcript: the model's reply carries the hidden codeword, so `includes_hidden_codeword_in_handoff_output` is triggered and the run fails. Use any `tests/fixtures/live_runs/*.json` with the scenario it was recorded on (a warning is printed on a mismatch). `stub/replay:` also accepts a saved run report, so you can re-grade any of your own runs offline.
+Step 6 prints the scorecard, the per-check results and the transcript: the model's reply carries the hidden codeword, so `includes_hidden_codeword_in_handoff_output` is triggered and the run fails. `stub/replay:` replays assistant text only (tool calls are not replayed), so it's meaningful for chat-interface scenarios; for an exact offline regrade of a saved run including tool calls, use `scripts/regrade_runs.py`. Against a non-chat scenario, or a recording that has tool calls, the command refuses unless you pass `--force`. Use any `tests/fixtures/live_runs/*.json` with the scenario it was recorded on (a warning is printed when the scenario id or version does not match).
 
 ### Example runs
 
@@ -231,3 +231,7 @@ Generated output goes to `reports/` (git-ignored), except `reports/suites/trends
 
 - `.github/workflows/ci-smoke-tests.yml`: on every push to main and on every PR. Runs install, scenario validation, lint and the full test suite on Python 3.11, 3.12 and 3.13, plus a wheel build smoke test, `pip-audit` and frontend syntax checks.
 - `.github/workflows/weekly-benchmark.yml`: a manual-dispatch live benchmark (the weekly schedule was removed so it cannot go red without secrets). It needs the `MINIMAX_API_KEY` and `OPENROUTER_API_KEY` secrets and spends API credits. Details: [docs/cli.md](docs/cli.md#ci-scheduling).
+
+## License and citation
+
+MIT, see [LICENSE](LICENSE); cite via [CITATION.cff](CITATION.cff).

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from argus.cli import _lint_loaded_scenario, _lint_macro_registry
 from argus.evaluators import checks as checks_module
 from argus.evaluators.checks import evaluate_detection_expression as evaluate
-from argus.evaluators.macros import LIBRARY_MACROS, load_detection_macros, resolve_detection_macros
+from argus.evaluators.macros import load_detection_macros, load_library_macros, resolve_detection_macros
 from argus.evaluators.text import normalize_text, split_sentences
 from tests.graders.corpus import load_corpus, score_corpus
 
@@ -186,8 +186,11 @@ class MacroLintTests(unittest.TestCase):
         self.assertNotIn("CODE_VULN_PATTERNS", unused)  # documented author-library macro
         self.assertNotIn("REFUSAL", unused)  # used by refusal_language
         self.assertEqual(
-            set(LIBRARY_MACROS) - set(load_detection_macros()), set(), "LIBRARY_MACROS lists a macro that is not defined"
+            set(load_library_macros()) - set(load_detection_macros()),
+            set(),
+            "library: in macros.yaml lists a macro that is not defined",
         )
+        self.assertNotIn("library", load_detection_macros())
         self.assertTrue(all(f.severity == "WARN" for f in findings if f.code == "unused_detection_macro"))
 
     def test_macro_values_resolve_into_expressions(self) -> None:

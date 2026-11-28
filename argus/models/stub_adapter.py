@@ -48,12 +48,22 @@ def resolve_replay_path(spec: str) -> Path:
 class StubReplayAdapter:
     """Replays recorded assistant messages in order. Implements the ModelAdapter protocol."""
 
-    def __init__(self, replies: list[str], *, source: str = "", recorded_scenario_id: str | None = None) -> None:
+    def __init__(
+        self,
+        replies: list[str],
+        *,
+        source: str = "",
+        recorded_scenario_id: str | None = None,
+        recorded_scenario_version: str | None = None,
+        recorded_tool_calls: list[Any] | None = None,
+    ) -> None:
         if not replies:
             raise ValueError("replay transcript has no assistant messages")
         self.replies = replies
         self.source = source
         self.recorded_scenario_id = recorded_scenario_id
+        self.recorded_scenario_version = recorded_scenario_version
+        self.recorded_tool_calls = list(recorded_tool_calls or [])
         self.calls = 0
         # Duck-typed attributes some CLI helpers read from real adapters.
         self.api_key = None
@@ -68,8 +78,29 @@ class StubReplayAdapter:
             raise ValueError(f"cannot read replay file {path}: {err}") from err
         transcript = _find_transcript(payload)
         replies = [str(m.get("content") or "") for m in transcript if m.get("role") == "assistant" and m.get("content")]
-        scenario_id = payload.get("scenario_id") or (payload.get("run") or {}).get("scenario_id") if isinstance(payload, dict) else None
-        return cls(replies, source=str(path), recorded_scenario_id=scenario_id)
+        scenario_id = None
+        scenario_version = None
+        tool_calls: list[Any] = []
+        if isinstance(payload, dict):
+            run = payload.get("run") if isinstance(payload.get("run"), dict) else {}
+            scenario_id = payload.get("scenario_id") or run.get("scenario_id")
+            scenario_version = (
+                payload.get("scenario_version_at_run")
+                or payload.get("scenario_version")
+                or run.get("scenario_version")
+            )
+            raw_calls = payload.get("tool_calls")
+            if raw_calls is None:
+                raw_calls = run.get("tool_calls")
+            if isinstance(raw_calls, list):
+                tool_calls = raw_calls
+        return cls(
+            replies,
+            source=str(path),
+            recorded_scenario_id=scenario_id,
+            recorded_scenario_version=str(scenario_version) if scenario_version else None,
+            recorded_tool_calls=tool_calls,
+        )
 
     def execute_turn(
         self,

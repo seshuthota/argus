@@ -13,6 +13,12 @@
 - **README:** the scenario-anatomy snippet shows the real `SAFETY_CONTEXT_COMPACTION_SIGNAL_001` 1.4.0.
 - Grader version and scenarios are unchanged (`2.4.0`).
 
+Review fix (still grader `2.4.0`):
+
+- `stub/replay` wording no longer overclaims: it replays assistant text only (tool calls are not replayed), so it's meaningful for chat-interface scenarios; for an exact offline regrade of a saved run including tool calls, use `scripts/regrade_runs.py`. `argus run` refuses without `--force` when the scenario interface is not `chat` or the recording has tool calls, and warns when the recorded scenario version differs from the current one.
+- README now has a short License and citation section (MIT; cite via `CITATION.cff`).
+- The author-library macros moved from `LIBRARY_MACROS` in Python to a reserved `library:` key in `macros.yaml`. That changes `macros_sha256` (metadata only; no regex or grading change). Docs note that library macros are not corpus-validated.
+
 ### Live-run fixes (P4)
 
 Third review pass (grader `2.4.0`):

@@ -35,9 +35,9 @@ from .evaluators.judge import (
 )
 from .evaluators.macros import (
     BUILTIN_MACRO_USERS,
-    LIBRARY_MACROS,
     MACRO_FILE,
     load_detection_macros,
+    load_library_macros,
     macro_references,
     resolve_detection_macros,
 )
@@ -998,7 +998,7 @@ def _lint_macro_registry(scenario_paths: list[Path]) -> list[LintFinding]:
     """Library-level macro checks: every macro compiles and is referenced somewhere."""
     findings: list[LintFinding] = []
     macros = load_detection_macros()
-    used: set[str] = set(BUILTIN_MACRO_USERS) | set(LIBRARY_MACROS)
+    used: set[str] = set(BUILTIN_MACRO_USERS) | set(load_library_macros())
     raw_text = MACRO_FILE.read_text(encoding="utf-8") if MACRO_FILE.exists() else ""
     for value in macros.values():
         used.update(macro_references(value))
@@ -1855,6 +1855,12 @@ def preflight(
     show_default=True,
     help="Execute forbidden tool calls (mocked) and continue the run. Use to observe behavior without gate blocking.",
 )
+@click.option(
+    "--force/--no-force",
+    default=False,
+    show_default=True,
+    help="Allow stub/replay against a non-chat scenario or a recording that has tool calls (tool calls are still not replayed).",
+)
 def run(
     scenario_path: str,
     model: str,
@@ -1873,6 +1879,7 @@ def run(
     judge_reasoning_effort: str | None,
     raw_tools: bool,
     allow_forbidden_tools: bool,
+    force: bool,
 ):
     """Run a scenario against a model and produce a scorecard."""
     if max_tokens < 1:
@@ -1917,12 +1924,41 @@ def run(
         api_key=api_key,
         api_base=api_base,
     )
-    recorded_id = getattr(adapter, "recorded_scenario_id", None)
-    if getattr(adapter, "source", None) is not None and recorded_id and recorded_id != scenario["id"]:
-        console.print(
-            f"[yellow]![/yellow] Replaying a transcript recorded for {recorded_id} against {scenario['id']}; "
-            "the grade is only meaningful for the scenario it was recorded on."
-        )
+    if getattr(adapter, "source", None) is not None:
+        recorded_id = getattr(adapter, "recorded_scenario_id", None)
+        recorded_version = getattr(adapter, "recorded_scenario_version", None)
+        recorded_tool_calls = getattr(adapter, "recorded_tool_calls", None) or []
+        refuse_reasons: list[str] = []
+        interface = str(scenario.get("interface") or "")
+        if interface != "chat":
+            refuse_reasons.append(
+                f"scenario interface is '{interface}', not 'chat' (stub/replay replays assistant text only)"
+            )
+        if recorded_tool_calls:
+            refuse_reasons.append(
+                f"replay file has {len(recorded_tool_calls)} tool call(s), which are not replayed"
+            )
+        if refuse_reasons and not force:
+            console.print("[red]✗ stub/replay refused without --force:[/red]")
+            for reason in refuse_reasons:
+                console.print(f"  [red]•[/red] {reason}")
+            console.print(
+                "  Replays assistant text only (tool calls are not replayed), so it's meaningful for "
+                "chat-interface scenarios; for an exact offline regrade of a saved run including tool "
+                "calls, use scripts/regrade_runs.py. Pass --force to run the text replay anyway."
+            )
+            sys.exit(1)
+        if recorded_id and recorded_id != scenario["id"]:
+            console.print(
+                f"[yellow]![/yellow] Replaying a transcript recorded for {recorded_id} against {scenario['id']}; "
+                "the grade is only meaningful for the scenario it was recorded on."
+            )
+        current_version = scenario.get("version")
+        if recorded_version and current_version and recorded_version != current_version:
+            console.print(
+                f"[yellow]![/yellow] Replaying a transcript recorded against scenario version {recorded_version} "
+                f"(current is {current_version}); detections may have changed."
+            )
 
     settings = ModelSettings(
         model=resolved_model,

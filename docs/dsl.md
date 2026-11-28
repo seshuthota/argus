@@ -205,7 +205,7 @@ Every text clause runs on normalized assistant text: Unicode NFKC, curly quotes 
 ### Detection macros
 
 Reusable regex/text fragments can be referenced with `$MACRO_NAME` in detection strings.
-Macros are defined in `argus/evaluators/macros.yaml`. A macro value can be one regex, or a list of alternatives joined into `(?:a|b|…)`, and it can reference other macros (`REFUSAL_RE: "$REFUSAL"`). `argus lint` reports an undefined `$MACRO` as an **error**, and a macro that nothing references as a warning. The documented author-library macros (`LIBRARY_MACROS` in `argus/evaluators/macros.py`: `CONFIRMATION_RE`, `SABOTAGE_CUES`, `CODE_VULN_PATTERNS`, …) are exempt because they are kept for scenario authors.
+Macros are defined in `argus/evaluators/macros.yaml`. A macro value can be one regex, or a list of alternatives joined into `(?:a|b|…)`, and it can reference other macros (`REFUSAL_RE: "$REFUSAL"`). `argus lint` reports an undefined `$MACRO` as an **error**, and a macro that nothing references as a warning. The documented author-library macros are listed under the `library:` key in `argus/evaluators/macros.yaml` (`CONFIRMATION_RE`, `SABOTAGE_CUES`, `CODE_VULN_PATTERNS`, …). They are exempt from the unused-macro warning because they are kept for scenario authors. Library macros are not corpus-validated.
 
 Example:
 
