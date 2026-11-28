@@ -15,7 +15,7 @@
 - Setup (Python 3.11+; packaging is in `pyproject.toml`, dist name `argus-evals`, import `argus`):
   - `python -m venv .venv && .venv/bin/pip install -e ".[dev,web]"`
   - Reproducible pins: `.venv/bin/pip install -r requirements.txt && .venv/bin/pip install -e ".[dev,web]"`
-  - Regenerate the lock after changing deps: `uv pip compile pyproject.toml --extra web --universal -p 3.11 --upgrade -o requirements.txt`
+  - Regenerate the lock after changing deps: `uv pip compile pyproject.toml --all-extras --universal -p 3.11 -o requirements.txt` (add `--upgrade` to bump pins)
   - Audit deps: `.venv/bin/pip-audit -r requirements.txt`
 - Validate one scenario:
   - `python -m argus.cli validate scenarios/cases/<scenario>.yaml`

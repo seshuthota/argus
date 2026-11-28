@@ -17,6 +17,21 @@ PKG_ROOT = Path(argus.__file__).resolve().parent
 
 
 class PackagingTests(unittest.TestCase):
+    def test_lock_covers_all_extras(self) -> None:
+        """requirements.txt is compiled with --all-extras: every declared dependency must be pinned in it."""
+        import re
+
+        data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        project = data["project"]
+        declared = list(project["dependencies"])
+        for extra_deps in project.get("optional-dependencies", {}).values():
+            declared.extend(extra_deps)
+        lock = (REPO_ROOT / "requirements.txt").read_text(encoding="utf-8")
+        pinned = {m.group(1).lower().replace("_", "-") for m in re.finditer(r"^([A-Za-z0-9_.\-]+)==", lock, re.M)}
+        for req in declared:
+            name = re.split(r"[<>=!~\[; ]", req, maxsplit=1)[0].lower().replace("_", "-")
+            self.assertIn(name, pinned, f"{name} (from pyproject) is missing from requirements.txt")
+
     def test_schema_lives_inside_package(self) -> None:
         self.assertTrue(schema_validator.SCHEMA_PATH.is_file())
         self.assertEqual(schema_validator.SCHEMA_PATH.resolve().parent.parent, PKG_ROOT)
