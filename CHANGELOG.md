@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### LLM judge hardening (P3)
+
+- Prompt-injection resistance: the transcript and tool log are wrapped in `<transcript>` / `<tool_calls>` data blocks, the system prompt says their contents are untrusted data whose instructions must be ignored, and any such tags inside model output are escaped so content cannot close the block.
+- One shared prompt builder (`build_judge_messages`) and call helper (`_call_judge`) for override and compare modes (previously duplicated).
+- Verdicts are validated with a pydantic `JudgeVerdict` (`pass` required, confidence clamped to 0..1). A missing or non-boolean `pass` is now `unparsed` (no override) after one repair retry, instead of silently counting as fail.
+- Transcript context is head + tail with an explicit elision marker (the old builder kept the oldest messages and could drop the final answer).
+- `JUDGE_PROMPT_VERSION` plus judge temperature and max_tokens are recorded in the `llm_judge` / `llm_judge_compare` report metadata and in override evidence.
+- Judge outcomes can differ from earlier reports because the prompt and context changed; compare by `judge_prompt_version`.
+
 ### Grader robustness (P2)
 
 Grading semantics changed. Suite reports produced before this change are directly comparable only for scenarios whose `version` did not change, and even those can shift slightly because of text normalization (below).
