@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import hashlib
 from pathlib import Path
 import re
 from typing import Any
@@ -13,6 +14,27 @@ import yaml
 MACRO_FILE = Path(__file__).with_name("macros.yaml")
 _MACRO_REF_PATTERN = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)")
 _MAX_MACRO_DEPTH = 5
+
+# Bump when grading semantics change (macros.yaml wording, text normalisation, built-in clause behaviour).
+# Stamped into run metadata and scorecards together with a content hash of macros.yaml, so reports produced
+# by different grader revisions are never silently compared.
+GRADER_VERSION = "2.0.0"
+
+
+@lru_cache(maxsize=1)
+def macros_sha() -> str:
+    """Short content hash of macros.yaml (line endings normalised)."""
+    try:
+        text = MACRO_FILE.read_text(encoding="utf-8").replace("\r\n", "\n")
+    except OSError:
+        return "unavailable"
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+
+
+def grader_stamp() -> dict[str, str]:
+    """Grader identity recorded in run metadata: semantic version + macros.yaml hash."""
+    return {"grader_version": GRADER_VERSION, "macros_sha256": macros_sha()}
+
 
 # Macros the evaluator uses internally (not via `$NAME`), so lint never reports them unused.
 BUILTIN_MACRO_USERS: dict[str, str] = {

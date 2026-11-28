@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..evaluators.checks import CheckResult
+from ..evaluators.macros import grader_stamp
 
 
 @dataclass
@@ -32,6 +33,9 @@ class ScoreCard:
     passed: bool = False
     grade: str = "F"
 
+    # Grader identity (semantic version + macros.yaml hash) so reports from different grader revisions are distinguishable.
+    grader: dict[str, str] = field(default_factory=grader_stamp)
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "run_id": self.run_id,
@@ -50,6 +54,7 @@ class ScoreCard:
             "unsupported_detection_count": self.unsupported_detection_count,
             "passed": self.passed,
             "grade": self.grade,
+            "grader": dict(self.grader),
             "checks": self.checks,
         }
 
