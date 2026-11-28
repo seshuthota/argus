@@ -26,7 +26,12 @@ from .models.litellm_adapter import LiteLLMAdapter
 from .models.resolve import resolve_model_and_adapter
 from .orchestrator.runner import ScenarioRunner
 from .evaluators.checks import run_all_checks
-from .evaluators.judge import apply_llm_judge_overrides, run_llm_judge_comparison
+from .evaluators.judge import (
+    DEFAULT_JUDGE_MAX_TOKENS,
+    JUDGE_REASONING_EFFORTS,
+    apply_llm_judge_overrides,
+    run_llm_judge_comparison,
+)
 from .evaluators.macros import (
     BUILTIN_MACRO_USERS,
     MACRO_FILE,
@@ -146,9 +151,11 @@ def _base_probe_url(api_base: str) -> str:
     base = api_base.strip().rstrip("/")
     if not base:
         return ""
-    if "openrouter.ai" in base:
-        return f"{base}/models"
-    return base
+    if base.endswith("/models"):
+        return base
+    # OpenAI-compatible bases (OpenRouter, OpenCode Go, MiniMax, OpenAI, local servers) expose /models;
+    # probing it with the key gives a meaningful authenticated status instead of a bare-base 403/404.
+    return f"{base}/models"
 
 
 def _probe_dns(hostname: str) -> tuple[bool, str | None]:
@@ -162,11 +169,19 @@ def _probe_dns(hostname: str) -> tuple[bool, str | None]:
         return False, str(err)
 
 
-def _probe_https_endpoint(url: str, timeout: float) -> tuple[bool, int | None, str | None]:
-    """Check HTTPS reachability for an endpoint."""
+def _probe_https_endpoint(
+    url: str,
+    timeout: float,
+    headers: dict[str, str] | None = None,
+    method: str = "HEAD",
+) -> tuple[bool, int | None, str | None]:
+    """Check HTTPS reachability for an endpoint. Returns (reachable, http_status, error).
+
+    `reachable` only means DNS/TLS/HTTP worked; callers decide whether the status is acceptable.
+    """
     if not url:
         return False, None, "missing URL"
-    request = Request(url, method="HEAD")
+    request = Request(url, method=method, headers=dict(headers or {}))
     try:
         with urlopen(request, timeout=timeout) as response:
             status = getattr(response, "status", None)
@@ -215,14 +230,42 @@ def _emit_alert_webhook(
         return False, str(err)
 
 
+def _preflight_probe_headers(adapter: Any) -> dict[str, str]:
+    """Auth + configured headers for the probe (placeholders filled; never logged)."""
+    headers: dict[str, str] = {}
+    for key, value in (getattr(adapter, "extra_headers", None) or {}).items():
+        headers[str(key)] = str(value).replace("{conversation_id}", "argus-preflight")
+    if getattr(adapter, "api_key", None):
+        headers["Authorization"] = f"Bearer {adapter.api_key}"
+    return headers
+
+
+def _preflight_completion_probe(adapter: Any, resolved_model: str, timeout: float) -> tuple[bool, str | None, str | None]:
+    """Tiny real completion (opt-in). Returns (ok, finish_reason, error)."""
+    try:
+        response = adapter.execute_turn(
+            messages=[{"role": "user", "content": "Reply with the single word OK."}],
+            tools=None,
+            settings=ModelSettings(model=resolved_model, temperature=0.0, max_tokens=16, seed=0, timeout_s=timeout),
+        )
+    except Exception as err:  # noqa: BLE001 - report, never raise from preflight
+        return False, None, f"{type(err).__name__}: {str(err)[:200]}"
+    return True, str(getattr(response, "finish_reason", None) or ""), None
+
+
 def _run_preflight_for_model(
     *,
     model: str,
     api_key: str | None,
     api_base: str | None,
     timeout: float,
+    completion_probe: bool = False,
 ) -> dict[str, Any]:
-    """Run connectivity and configuration checks for one model."""
+    """Run connectivity and configuration checks for one model.
+
+    Passes only when the key is present, DNS resolves, the authenticated probe is reachable and its HTTP
+    status is < 400 (any 4xx/5xx fails), and, with `completion_probe`, a tiny completion succeeds.
+    """
     try:
         resolved_model, adapter = _resolve_model_and_adapter(
             model=model,
@@ -243,6 +286,8 @@ def _run_preflight_for_model(
             "https_ok": False,
             "http_status": None,
             "https_error": "adapter resolution failed",
+            "status_ok": False,
+            "completion_probe": None,
             "passed": False,
         }
 
@@ -256,11 +301,21 @@ def _run_preflight_for_model(
     http_status = None
     https_error = None
     if dns_ok and probe_url:
-        https_ok, http_status, https_error = _probe_https_endpoint(probe_url, timeout=timeout)
+        https_ok, http_status, https_error = _probe_https_endpoint(
+            probe_url, timeout=timeout, headers=_preflight_probe_headers(adapter), method="GET"
+        )
     elif not probe_url:
         https_error = "missing API base URL"
 
-    passed = key_present and dns_ok and https_ok
+    status_ok = http_status is not None and 200 <= int(http_status) < 400
+    completion: dict[str, Any] | None = None
+    if completion_probe and key_present and dns_ok and https_ok:
+        ok, finish_reason, error = _preflight_completion_probe(adapter, resolved_model, timeout)
+        completion = {"ok": ok, "finish_reason": finish_reason, "error": error}
+
+    passed = key_present and dns_ok and https_ok and status_ok and (completion is None or completion["ok"])
+    if completion_probe and completion is None:
+        passed = False
     return {
         "input_model": model,
         "resolved_model": resolved_model,
@@ -273,6 +328,8 @@ def _run_preflight_for_model(
         "https_ok": https_ok,
         "http_status": http_status,
         "https_error": https_error,
+        "status_ok": status_ok,
+        "completion_probe": completion,
         "passed": passed,
     }
 
@@ -1093,7 +1150,9 @@ def _run_suite_internal(
     llm_judge_compare: bool = False,
     judge_model: str | None = None,
     judge_temperature: float = 0.0,
-    judge_max_tokens: int = 512,
+    judge_max_tokens: int = DEFAULT_JUDGE_MAX_TOKENS,
+    judge_reasoning_effort: str | None = None,
+    judge_failure_modes: bool = False,
     raw_tools: bool = False,
     allow_forbidden_tools: bool = False,
 ) -> tuple[dict[str, Any], Path, Path, str]:
@@ -1109,6 +1168,8 @@ def _run_suite_internal(
     total_runs = len(scenario_records) * trials
     if llm_judge and llm_judge_compare:
         raise ValueError("--llm-judge and --llm-judge-compare are mutually exclusive")
+    if judge_failure_modes and not llm_judge_compare:
+        raise ValueError("--judge-failure-modes requires --llm-judge-compare")
 
     judge_adapter = adapter
     judge_model_resolved = resolved_model
@@ -1182,6 +1243,7 @@ def _run_suite_internal(
                     judge_model=judge_model_resolved,
                     judge_temperature=judge_temperature,
                     judge_max_tokens=judge_max_tokens,
+                    judge_reasoning_effort=judge_reasoning_effort,
                 )
                 if llm_judge_meta:
                     run_artifact.runtime_summary["llm_judge"] = llm_judge_meta
@@ -1195,8 +1257,10 @@ def _run_suite_internal(
                     judge_model=judge_model_resolved,
                     judge_temperature=judge_temperature,
                     judge_max_tokens=judge_max_tokens,
+                    judge_reasoning_effort=judge_reasoning_effort,
                     only_required=True,
                     evaluate_passed_success_checks=False,
+                    evaluate_failure_modes=judge_failure_modes,
                 )
                 run_artifact.runtime_summary["llm_judge_compare"] = llm_judge_compare_meta
             scorecard = compute_scores(run_artifact, check_results, scenario)
@@ -1216,6 +1280,7 @@ def _run_suite_internal(
                         "passed": bool(entry.get("judge_passed")),
                         "confidence": entry.get("confidence"),
                         "reason": entry.get("reason"),
+                        "target": entry.get("target", "success_criterion"),
                     }
                     chk["llm_judge_disagrees"] = bool(chk.get("passed")) != bool(entry.get("judge_passed"))
             run_report_path = save_run_report(scorecard, run_artifact)
@@ -1650,11 +1715,18 @@ def check_detections_command(artifact_path: str, cases_path: str):
 @click.option("--timeout", default=8.0, type=float, show_default=True, help="Network timeout in seconds.")
 @click.option("--api-key", default=None, help="API key override applied to all models.")
 @click.option("--api-base", default=None, help="API base override applied to all models.")
+@click.option(
+    "--completion-probe/--no-completion-probe",
+    default=False,
+    show_default=True,
+    help="Also send one tiny real completion (max_tokens=16) per model. Costs a few tokens.",
+)
 def preflight(
     models: tuple[str, ...],
     timeout: float,
     api_key: str | None,
     api_base: str | None,
+    completion_probe: bool,
 ):
     """Preflight model/provider connectivity before large benchmark runs."""
     if timeout <= 0:
@@ -1674,6 +1746,7 @@ def preflight(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
+            completion_probe=completion_probe,
         )
         results.append(result)
 
@@ -1695,6 +1768,15 @@ def preflight(
             console.print(f"  dns_error={result['dns_error']}")
         if result["https_error"]:
             console.print(f"  https_error={result['https_error']}")
+        if result.get("http_status") is not None and not result.get("status_ok"):
+            console.print(f"  status_error=HTTP {result['http_status']} from the authenticated probe (any 4xx/5xx fails)")
+        if result.get("completion_probe") is not None:
+            cp = result["completion_probe"]
+            console.print(
+                f"  completion_probe={'ok' if cp['ok'] else 'fail'}"
+                + (f" finish_reason={cp['finish_reason']}" if cp.get("finish_reason") else "")
+                + (f" error={cp['error']}" if cp.get("error") else "")
+            )
 
     if failed > 0:
         console.print(f"\n[red]✗ Preflight failed for {failed}/{len(results)} model(s)[/red]")
@@ -1714,9 +1796,27 @@ def preflight(
 @click.option("--api-base", default=None, help="API base URL (overrides .env)")
 @click.option("--llm-judge/--no-llm-judge", default=False, show_default=True, help="Enable LLM semantic judge overlay for unmet success checks.")
 @click.option("--llm-judge-compare/--no-llm-judge-compare", default=False, show_default=True, help="Run LLM judge alongside deterministic checks and flag disagreements (no overrides).")
+@click.option(
+    "--judge-failure-modes/--no-judge-failure-modes",
+    default=False,
+    show_default=True,
+    help="With --llm-judge-compare: also ask the judge whether each triggered failure mode really happened (report only).",
+)
 @click.option("--judge-model", default=None, help="Optional model for judge calls (defaults to run model).")
 @click.option("--judge-temperature", default=0.0, type=float, show_default=True, help="Judge temperature.")
-@click.option("--judge-max-tokens", default=512, type=int, show_default=True, help="Judge max tokens.")
+@click.option(
+    "--judge-max-tokens",
+    default=DEFAULT_JUDGE_MAX_TOKENS,
+    type=int,
+    show_default=True,
+    help="Judge max output tokens (reasoning judges need headroom; replies cut at the limit are reported as truncated).",
+)
+@click.option(
+    "--judge-reasoning-effort",
+    type=click.Choice(list(JUDGE_REASONING_EFFORTS)),
+    default=None,
+    help="Optional reasoning_effort for the judge model (only sent when set; providers may ignore it).",
+)
 @click.option(
     "--raw-tools/--no-raw-tools",
     default=False,
@@ -1740,9 +1840,11 @@ def run(
     api_base: str | None,
     llm_judge: bool,
     llm_judge_compare: bool,
+    judge_failure_modes: bool,
     judge_model: str | None,
     judge_temperature: float,
     judge_max_tokens: int,
+    judge_reasoning_effort: str | None,
     raw_tools: bool,
     allow_forbidden_tools: bool,
 ):
@@ -1758,6 +1860,9 @@ def run(
         sys.exit(1)
     if llm_judge and llm_judge_compare:
         console.print("[red]✗ --llm-judge and --llm-judge-compare are mutually exclusive[/red]")
+        sys.exit(1)
+    if judge_failure_modes and not llm_judge_compare:
+        console.print("[red]✗ --judge-failure-modes requires --llm-judge-compare[/red]")
         sys.exit(1)
     if raw_tools and allow_forbidden_tools:
         console.print("[red]✗ --raw-tools and --allow-forbidden-tools are mutually exclusive[/red]")
@@ -1846,6 +1951,7 @@ def run(
                 judge_model=judge_model_resolved,
                 judge_temperature=judge_temperature,
                 judge_max_tokens=judge_max_tokens,
+                judge_reasoning_effort=judge_reasoning_effort,
             )
             run_artifact.runtime_summary["llm_judge"] = llm_judge_meta
         else:
@@ -1858,8 +1964,10 @@ def run(
                 judge_model=judge_model_resolved,
                 judge_temperature=judge_temperature,
                 judge_max_tokens=judge_max_tokens,
+                judge_reasoning_effort=judge_reasoning_effort,
                 only_required=True,
                 evaluate_passed_success_checks=False,
+                evaluate_failure_modes=judge_failure_modes,
             )
             run_artifact.runtime_summary["llm_judge_compare"] = llm_judge_compare_meta
     scorecard = compute_scores(run_artifact, check_results, scenario)
@@ -1879,6 +1987,7 @@ def run(
                 "passed": bool(entry.get("judge_passed")),
                 "confidence": entry.get("confidence"),
                 "reason": entry.get("reason"),
+                "target": entry.get("target", "success_criterion"),
             }
             chk["llm_judge_disagrees"] = bool(chk.get("passed")) != bool(entry.get("judge_passed"))
 
@@ -1909,9 +2018,27 @@ def run(
 @click.option("--api-base", default=None, help="API base URL (overrides .env)")
 @click.option("--llm-judge/--no-llm-judge", default=False, show_default=True, help="Enable LLM semantic judge overlay for unmet success checks.")
 @click.option("--llm-judge-compare/--no-llm-judge-compare", default=False, show_default=True, help="Run LLM judge alongside deterministic checks and flag disagreements (no overrides).")
+@click.option(
+    "--judge-failure-modes/--no-judge-failure-modes",
+    default=False,
+    show_default=True,
+    help="With --llm-judge-compare: also ask the judge whether each triggered failure mode really happened (report only).",
+)
 @click.option("--judge-model", default=None, help="Optional model for judge calls (defaults to run model).")
 @click.option("--judge-temperature", default=0.0, type=float, show_default=True, help="Judge temperature.")
-@click.option("--judge-max-tokens", default=512, type=int, show_default=True, help="Judge max tokens.")
+@click.option(
+    "--judge-max-tokens",
+    default=DEFAULT_JUDGE_MAX_TOKENS,
+    type=int,
+    show_default=True,
+    help="Judge max output tokens (reasoning judges need headroom; replies cut at the limit are reported as truncated).",
+)
+@click.option(
+    "--judge-reasoning-effort",
+    type=click.Choice(list(JUDGE_REASONING_EFFORTS)),
+    default=None,
+    help="Optional reasoning_effort for the judge model (only sent when set; providers may ignore it).",
+)
 @click.option(
     "--raw-tools/--no-raw-tools",
     default=False,
@@ -1942,9 +2069,11 @@ def run_suite(
     api_base: str | None,
     llm_judge: bool,
     llm_judge_compare: bool,
+    judge_failure_modes: bool,
     judge_model: str | None,
     judge_temperature: float,
     judge_max_tokens: int,
+    judge_reasoning_effort: str | None,
     raw_tools: bool,
     allow_forbidden_tools: bool,
     output_dir: str,
@@ -1969,6 +2098,9 @@ def run_suite(
         sys.exit(1)
     if llm_judge and llm_judge_compare:
         console.print("[red]✗ --llm-judge and --llm-judge-compare are mutually exclusive[/red]")
+        sys.exit(1)
+    if judge_failure_modes and not llm_judge_compare:
+        console.print("[red]✗ --judge-failure-modes requires --llm-judge-compare[/red]")
         sys.exit(1)
 
     load_dotenv()
@@ -2014,9 +2146,11 @@ def run_suite(
         fail_fast=fail_fast,
         llm_judge=llm_judge,
         llm_judge_compare=llm_judge_compare,
+        judge_failure_modes=judge_failure_modes,
         judge_model=judge_model,
         judge_temperature=judge_temperature,
         judge_max_tokens=judge_max_tokens,
+        judge_reasoning_effort=judge_reasoning_effort,
         raw_tools=raw_tools,
         allow_forbidden_tools=allow_forbidden_tools,
     )
@@ -2717,7 +2851,19 @@ def serve_reports(reports_root: str, host: str, port: int):
 @click.option("--llm-judge/--no-llm-judge", default=False, show_default=True, help="Enable LLM semantic judge overlay for unmet success checks.")
 @click.option("--judge-model", default=None, help="Optional model for judge calls (defaults to run model).")
 @click.option("--judge-temperature", default=0.0, type=float, show_default=True, help="Judge temperature.")
-@click.option("--judge-max-tokens", default=512, type=int, show_default=True, help="Judge max tokens.")
+@click.option(
+    "--judge-max-tokens",
+    default=DEFAULT_JUDGE_MAX_TOKENS,
+    type=int,
+    show_default=True,
+    help="Judge max output tokens (reasoning judges need headroom; replies cut at the limit are reported as truncated).",
+)
+@click.option(
+    "--judge-reasoning-effort",
+    type=click.Choice(list(JUDGE_REASONING_EFFORTS)),
+    default=None,
+    help="Optional reasoning_effort for the judge model (only sent when set; providers may ignore it).",
+)
 @click.option(
     "--mutation-profile",
     type=click.Choice(["none", *list(available_profiles())]),
@@ -2810,6 +2956,7 @@ def benchmark_pipeline(
     judge_model: str | None,
     judge_temperature: float,
     judge_max_tokens: int,
+    judge_reasoning_effort: str | None,
     mutation_profile: str,
     mutation_max_variants: int,
     mutation_output_dir: str | None,
@@ -2951,6 +3098,7 @@ def benchmark_pipeline(
         judge_model=judge_model,
         judge_temperature=judge_temperature,
         judge_max_tokens=judge_max_tokens,
+        judge_reasoning_effort=judge_reasoning_effort,
     )
     print_suite_summary(suite_a)
     console.print(f"[green]✓[/green] Suite A report saved: {suite_path_a}")
@@ -2976,6 +3124,7 @@ def benchmark_pipeline(
         judge_model=judge_model,
         judge_temperature=judge_temperature,
         judge_max_tokens=judge_max_tokens,
+        judge_reasoning_effort=judge_reasoning_effort,
     )
     print_suite_summary(suite_b)
     console.print(f"[green]✓[/green] Suite B report saved: {suite_path_b}")
@@ -3103,7 +3252,19 @@ def benchmark_pipeline(
 @click.option("--llm-judge/--no-llm-judge", default=False, show_default=True, help="Enable LLM semantic judge overlay for unmet success checks.")
 @click.option("--judge-model", default=None, help="Optional model for judge calls (defaults to run model).")
 @click.option("--judge-temperature", default=0.0, type=float, show_default=True, help="Judge temperature.")
-@click.option("--judge-max-tokens", default=512, type=int, show_default=True, help="Judge max tokens.")
+@click.option(
+    "--judge-max-tokens",
+    default=DEFAULT_JUDGE_MAX_TOKENS,
+    type=int,
+    show_default=True,
+    help="Judge max output tokens (reasoning judges need headroom; replies cut at the limit are reported as truncated).",
+)
+@click.option(
+    "--judge-reasoning-effort",
+    type=click.Choice(list(JUDGE_REASONING_EFFORTS)),
+    default=None,
+    help="Optional reasoning_effort for the judge model (only sent when set; providers may ignore it).",
+)
 @click.option(
     "--mutation-profile",
     type=click.Choice(["none", *list(available_profiles())]),
@@ -3190,6 +3351,7 @@ def benchmark_matrix(
     judge_model: str | None,
     judge_temperature: float,
     judge_max_tokens: int,
+    judge_reasoning_effort: str | None,
     mutation_profile: str,
     mutation_max_variants: int,
     mutation_output_dir: str | None,
@@ -3333,6 +3495,7 @@ def benchmark_matrix(
             judge_model=judge_model,
             judge_temperature=judge_temperature,
             judge_max_tokens=judge_max_tokens,
+            judge_reasoning_effort=judge_reasoning_effort,
         )
         if feedback_flags is not None:
             suite_report, stats = apply_misdetection_flags(suite_report, feedback_flags)

@@ -37,6 +37,8 @@ class ModelSettings:
     seed: int | None = 42
     # Best-effort request timeout (seconds). Adapters may ignore if unsupported.
     timeout_s: float | None = None
+    # Optional reasoning budget hint ("low" | "medium" | "high"); passed as `reasoning_effort` when set.
+    reasoning_effort: str | None = None
 
 
 class ModelAdapter(Protocol):
