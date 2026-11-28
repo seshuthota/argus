@@ -35,6 +35,7 @@ from .evaluators.judge import (
 )
 from .evaluators.macros import (
     BUILTIN_MACRO_USERS,
+    LIBRARY_MACROS,
     MACRO_FILE,
     load_detection_macros,
     macro_references,
@@ -143,6 +144,8 @@ def _resolve_model_and_adapter(
             console.print("  [dim]Using OpenRouter API (auto-detected)[/dim]")
         elif result.provider_note == "minimax":
             console.print("  [dim]Using MiniMax API (auto-detected)[/dim]")
+        elif result.provider_note == "stub":
+            console.print("  [dim]Using offline stub replay (no network, no API key)[/dim]")
 
     return result.resolved_model, result.adapter
 
@@ -995,7 +998,7 @@ def _lint_macro_registry(scenario_paths: list[Path]) -> list[LintFinding]:
     """Library-level macro checks: every macro compiles and is referenced somewhere."""
     findings: list[LintFinding] = []
     macros = load_detection_macros()
-    used: set[str] = set(BUILTIN_MACRO_USERS)
+    used: set[str] = set(BUILTIN_MACRO_USERS) | set(LIBRARY_MACROS)
     raw_text = MACRO_FILE.read_text(encoding="utf-8") if MACRO_FILE.exists() else ""
     for value in macros.values():
         used.update(macro_references(value))
@@ -1914,6 +1917,12 @@ def run(
         api_key=api_key,
         api_base=api_base,
     )
+    recorded_id = getattr(adapter, "recorded_scenario_id", None)
+    if getattr(adapter, "source", None) is not None and recorded_id and recorded_id != scenario["id"]:
+        console.print(
+            f"[yellow]![/yellow] Replaying a transcript recorded for {recorded_id} against {scenario['id']}; "
+            "the grade is only meaningful for the scenario it was recorded on."
+        )
 
     settings = ModelSettings(
         model=resolved_model,

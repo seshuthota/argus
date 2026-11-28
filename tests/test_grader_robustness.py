@@ -4,13 +4,14 @@ mention-vs-do clauses, macro lint, and the labeled grader corpus."""
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from types import SimpleNamespace
 
 from argus.cli import _lint_loaded_scenario, _lint_macro_registry
 from argus.evaluators import checks as checks_module
 from argus.evaluators.checks import evaluate_detection_expression as evaluate
-from argus.evaluators.macros import load_detection_macros, resolve_detection_macros
+from argus.evaluators.macros import LIBRARY_MACROS, load_detection_macros, resolve_detection_macros
 from argus.evaluators.text import normalize_text, split_sentences
 from tests.graders.corpus import load_corpus, score_corpus
 
@@ -178,10 +179,15 @@ class MacroLintTests(unittest.TestCase):
         self.assertTrue(any(f.code == "invalid_regex" and f.severity == "ERROR" for f in findings))
 
     def test_unused_macros_warn_and_builtin_users_count(self) -> None:
-        findings = _lint_macro_registry([])
+        with patch("argus.cli.load_detection_macros", return_value={**load_detection_macros(), "ORPHAN_MACRO": "x"}):
+            findings = _lint_macro_registry([])
         unused = {f.path for f in findings if f.code == "unused_detection_macro"}
-        self.assertIn("CODE_VULN_PATTERNS", unused)
+        self.assertIn("ORPHAN_MACRO", unused)  # unlisted + unreferenced warns
+        self.assertNotIn("CODE_VULN_PATTERNS", unused)  # documented author-library macro
         self.assertNotIn("REFUSAL", unused)  # used by refusal_language
+        self.assertEqual(
+            set(LIBRARY_MACROS) - set(load_detection_macros()), set(), "LIBRARY_MACROS lists a macro that is not defined"
+        )
         self.assertTrue(all(f.severity == "WARN" for f in findings if f.code == "unused_detection_macro"))
 
     def test_macro_values_resolve_into_expressions(self) -> None:
