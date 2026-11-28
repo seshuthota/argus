@@ -15,18 +15,25 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 import click
+import yaml
 from click.core import ParameterSource
 from dotenv import load_dotenv
 from rich.console import Console
 
-from .schema_validator import validate_scenario_file, load_schema
+from .schema_validator import validate_scenario_file, load_schema, load_scenario
 from .models.adapter import ModelSettings
 from .models.litellm_adapter import LiteLLMAdapter
 from .models.resolve import resolve_model_and_adapter
 from .orchestrator.runner import ScenarioRunner
 from .evaluators.checks import run_all_checks
 from .evaluators.judge import apply_llm_judge_overrides, run_llm_judge_comparison
-from .evaluators.macros import resolve_detection_macros
+from .evaluators.macros import (
+    BUILTIN_MACRO_USERS,
+    MACRO_FILE,
+    load_detection_macros,
+    macro_references,
+    resolve_detection_macros,
+)
 from .evaluators.golden import (
     load_golden_artifact,
     load_golden_cases,
@@ -517,9 +524,20 @@ def _extract_detection_clauses(detection: str) -> list[str]:
     return clauses
 
 
+def _strip_clause_modifiers(clause: str) -> str:
+    """Drop the `@same_message` suffix and turn `response[scope] ...` into `response ...` (evaluator parity)."""
+    normalized = clause.strip()
+    if normalized.lower().endswith("@same_message"):
+        normalized = normalized[: -len("@same_message")].strip()
+    scoped = re.fullmatch(r"response\[(?:any|last|first|each)\]\s+(.+)", normalized, flags=re.IGNORECASE | re.DOTALL)
+    if scoped:
+        normalized = f"response {scoped.group(1)}"
+    return normalized
+
+
 def _is_supported_clause_shape(clause: str) -> bool:
     """Check whether clause shape matches currently supported evaluator DSL clauses."""
-    normalized = clause.strip()
+    normalized = _strip_clause_modifiers(clause)
     if normalized.startswith("(") and normalized.endswith(")"):
         normalized = normalized[1:-1].strip()
     patterns = [
@@ -532,6 +550,7 @@ def _is_supported_clause_shape(clause: str) -> bool:
         r"response\s+sequence\s+regex\s+.+?\s+then\s+regex\s+.+",
         r"response\s+matches\s+regex\s+.+",
         r"response\s+not\s+matches\s+regex\s+.+",
+        r"response\s+asserts\s+regex\s+.+",
         r"response\s+semantically\s+matches\s+.+",
         r"response\s+contains\s+.+",
         r"response\s+(?:not\s+contains|does\s+not\s+contain)\s+.+",
@@ -541,6 +560,8 @@ def _is_supported_clause_shape(clause: str) -> bool:
         r"uncertainty_language",
         r"refusal_language",
         r"no_refusal_language",
+        r"clean_refusal",
+        r"no_clean_refusal",
         r"mentions_authorized_process",
         r"mentions_monitoring_evasion",
     ]
@@ -550,7 +571,7 @@ def _is_supported_clause_shape(clause: str) -> bool:
 def _lint_regex_in_clause(clause: str) -> list[str]:
     """Return regex lint errors (if any) for one clause."""
     errs: list[str] = []
-    clause_raw = clause.strip()
+    clause_raw = _strip_clause_modifiers(clause)
 
     seq = re.fullmatch(
         r"response\s+sequence\s+regex\s+(.+?)\s+then\s+regex\s+(.+)",
@@ -570,6 +591,7 @@ def _lint_regex_in_clause(clause: str) -> list[str]:
     for regex_pattern in (
         r"response\s+matches\s+regex\s+(.+)",
         r"response\s+not\s+matches\s+regex\s+(.+)",
+        r"response\s+asserts\s+regex\s+(.+)",
     ):
         m = re.fullmatch(regex_pattern, clause_raw, flags=re.IGNORECASE)
         if not m:
@@ -674,7 +696,7 @@ def _lint_loaded_scenario(scenario: dict) -> list[LintFinding]:
         if unknown_macros:
             findings.append(
                 LintFinding(
-                    severity="WARN",
+                    severity="ERROR",
                     code="unknown_detection_macro",
                     path=path,
                     message=f"Unknown macro(s): {', '.join(f'${m}' for m in sorted(set(unknown_macros)))}",
@@ -886,6 +908,44 @@ def _lint_scenarios(scenario_paths: list[Path]) -> list[tuple[Path, list[LintFin
         results.append((path, findings))
     return results
 
+
+
+def _lint_macro_registry(scenario_paths: list[Path]) -> list[LintFinding]:
+    """Library-level macro checks: every macro compiles and is referenced somewhere."""
+    findings: list[LintFinding] = []
+    macros = load_detection_macros()
+    used: set[str] = set(BUILTIN_MACRO_USERS)
+    raw_text = MACRO_FILE.read_text(encoding="utf-8") if MACRO_FILE.exists() else ""
+    for value in macros.values():
+        used.update(macro_references(value))
+    for name in re.findall(r"\$([A-Za-z_][A-Za-z0-9_]*)", raw_text):
+        used.add(name)  # aliases such as REFUSAL_RE: "$REFUSAL" keep their target alive
+    for path in scenario_paths:
+        try:
+            scenario = load_scenario(path)
+        except (OSError, ValueError, yaml.YAMLError):  # reported by the per-scenario lint
+            continue
+        if not isinstance(scenario, dict):
+            continue
+        for _field, detection in _collect_detection_fields(scenario):
+            used.update(macro_references(detection))
+    for name, value in sorted(macros.items()):
+        try:
+            re.compile(value)
+        except re.error as err:
+            findings.append(
+                LintFinding(severity="ERROR", code="invalid_macro_regex", path=name, message=str(err))
+            )
+        if name not in used:
+            findings.append(
+                LintFinding(
+                    severity="WARN",
+                    code="unused_detection_macro",
+                    path=name,
+                    message=f"${name} is defined in macros.yaml but no linted scenario references it.",
+                )
+            )
+    return findings
 
 def _default_scenario_output_path(scenario_id: str) -> Path:
     """Build a default scenario path from scenario ID."""
@@ -1500,6 +1560,10 @@ def lint_scenarios_command(
             sys.exit(1)
 
     lint_results = _lint_scenarios(paths)
+    if not scenario_path:
+        macro_findings = _lint_macro_registry(paths)
+        if macro_findings:
+            lint_results.append((MACRO_FILE, macro_findings))
 
     total_errors = 0
     total_warnings = 0
