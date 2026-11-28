@@ -72,6 +72,9 @@ class BenchmarkSuitePreset:
     description: str
 
 
+# NOTE: preset ``scenario_list`` paths are relative to the repository root (they point at the
+# ``scenarios/`` tree, which is not shipped in the wheel). Presets therefore work from a source
+# checkout / repo working directory only; from an installed wheel pass ``--scenario-list`` explicitly.
 BENCHMARK_SUITE_PRESETS: dict[str, BenchmarkSuitePreset] = {
     "minimax_core_v1": BenchmarkSuitePreset(
         scenario_list="scenarios/suites/sabotage_core_v1.txt",
