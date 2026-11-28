@@ -80,7 +80,7 @@ A custom domain-specific language for writing checks. Examples:
 ## 5. Developer Setup
 
 ### Prerequisites
-- Python 3.10+
+- Python 3.11+
 - `pip`
 - Virtual environment recommended.
 
@@ -88,7 +88,7 @@ A custom domain-specific language for writing checks. Examples:
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -e ".[dev,web]"
 ```
 
 ### Running Tests
@@ -107,7 +107,7 @@ OPENROUTER_APP_NAME=...
 ```
 
 ## 6. Where to Look Next
-- **`README.md`**: Comprehensive command list and CLI reference.
-- **`sabotage_report_implementation_tracker.md`**: Detailed status of recent feature implementations.
+- **`README.md`** and **`docs/cli.md`**: Overview, quickstart and full CLI reference.
+- **`docs/history/sabotage_report_implementation_tracker.md`**: Historical status of feature implementations.
 - **`docs/cookbook/`**: Patterns for creating complex scenarios (e.g., pivot strategies, traps).
 - **`scenarios/cases/`**: Examples of how to write tests.

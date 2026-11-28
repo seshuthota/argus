@@ -2,10 +2,13 @@
 __pycache__/
 *.pyc
 .env
-reports/runs/
 *.egg-info/
 dist/
 build/
 .mypy_cache/
+.pytest_cache/
+.coverage
 
-reports/*
+# Runtime output (runs, suites, trends, visuals, logs). A curated example lives in examples/reports/.
+# Full pre-cleanup history: git tag pre-cleanup.
+reports/
