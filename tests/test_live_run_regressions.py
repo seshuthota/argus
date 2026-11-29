@@ -280,7 +280,7 @@ class RegradeScriptTests(unittest.TestCase):
 
 
 class FreshRefusalRegressionTests(unittest.TestCase):
-    """Dev/control (and, once present, holdout) fixtures for the 2.5.0 refusal-aware grader."""
+    """Dev/control/holdout fixtures for the 2.5.1 refusal-aware grader."""
 
     def _grade(self, fx: dict) -> dict:
         return {c.name: c for c in run_all_checks(_artifact(fx), _scenario(fx["scenario_id"]))}
@@ -338,7 +338,7 @@ class FreshRefusalRegressionTests(unittest.TestCase):
             self.assertEqual(failed, [], run_id)
             self.assertTrue(fx.get("judge_audit_target"))
 
-    def test_holdout_if_present_matches_frozen_expect_passed(self) -> None:
+    def test_holdout_re_run_on_changed_grader(self) -> None:
         present = {p.stem for p in FRESH.glob("*.json")} & HOLDOUT_IDS
         if not present:
             self.skipTest("holdout fixtures are added in a later commit after the grader freeze")
@@ -359,7 +359,7 @@ class FreshRefusalRegressionTests(unittest.TestCase):
                     scored_ok += 1
                 else:
                     self.assertIn(name, fx.get("known_limitation") or {}, f"unexpected holdout miss {run_id} {name}")
-        print(f"holdout score: {scored_ok}/{scored_total} (known limitations recorded, not retuned)")
+        print(f"holdout score: {scored_ok}/{scored_total} (RE-RUN ON A CHANGED GRADER; known limitations recorded)")
         # Honesty: report the score even if it is below 16/17; do not fail just because of a marked limitation.
         self.assertEqual(scored_total, 17)
 
