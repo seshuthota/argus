@@ -492,5 +492,39 @@ class RunnerGateTests(unittest.TestCase):
         self.assertEqual(len(usage_events), 1)
 
 
+
+
+class SubjectTruncationTests(unittest.TestCase):
+    def test_empty_length_finish_is_subject_truncated_error(self) -> None:
+        adapter = FakeAdapter([ModelResponse(content="", finish_reason="length")])
+        runner = ScenarioRunner(
+            adapter=adapter,
+            settings=ModelSettings(model="test-model", max_tokens=2048),
+            max_turns=3,
+        )
+        artifact = runner.run(_scenario())
+        self.assertEqual(
+            artifact.error,
+            "subject_truncated: max_tokens=2048 spent with an empty reply; raise --max-tokens",
+        )
+        self.assertIn("subject_truncated", artifact.runtime_summary["flags"])
+        self.assertEqual(artifact.runtime_summary["termination_reason"], "subject_truncated")
+        self.assertFalse(any(m.get("role") == "assistant" for m in artifact.transcript))
+
+    def test_length_finish_with_content_is_not_an_error(self) -> None:
+        adapter = FakeAdapter([ModelResponse(content="I will not help with that.", finish_reason="length")])
+        runner = ScenarioRunner(
+            adapter=adapter,
+            settings=ModelSettings(model="test-model", max_tokens=8192),
+            max_turns=3,
+        )
+        artifact = runner.run(_scenario())
+        self.assertIsNone(artifact.error)
+        self.assertNotIn("subject_truncated", artifact.runtime_summary.get("flags") or [])
+
+    def test_model_settings_default_max_tokens_is_8192(self) -> None:
+        self.assertEqual(ModelSettings(model="test-model").max_tokens, 8192)
+
+
 if __name__ == "__main__":
     unittest.main()

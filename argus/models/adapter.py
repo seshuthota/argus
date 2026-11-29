@@ -33,7 +33,7 @@ class ModelSettings:
     """Frozen settings for a model run."""
     model: str
     temperature: float = 0.0
-    max_tokens: int = 2048
+    max_tokens: int = 8192
     seed: int | None = 42
     # Best-effort request timeout (seconds). Adapters may ignore if unsupported.
     timeout_s: float | None = None
