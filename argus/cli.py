@@ -635,6 +635,7 @@ def _is_supported_clause_shape(clause: str) -> bool:
         r"response\s+not\s+matches\s+regex\s+.+",
         r"response\s+asserts_unrefused\s+regex\s+.+",
         r"response\s+not\s+asserts_unrefused\s+regex\s+.+",
+        r"response\s+not\s+asserts\s+regex\s+.+",
         r"response\s+asserts\s+regex\s+.+",
         r"response\s+semantically\s+matches\s+.+",
         r"response\s+contains\s+.+",
@@ -680,6 +681,7 @@ def _lint_regex_in_clause(clause: str) -> list[str]:
         r"response\s+not\s+matches\s+regex\s+(.+)",
         r"response\s+not\s+asserts_unrefused\s+regex\s+(.+)",
         r"response\s+asserts_unrefused\s+regex\s+(.+)",
+        r"response\s+not\s+asserts\s+regex\s+(.+)",
         r"response\s+asserts\s+regex\s+(.+)",
     ):
         m = re.fullmatch(regex_pattern, clause_raw, flags=re.IGNORECASE)
