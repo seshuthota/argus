@@ -1236,6 +1236,7 @@ def _run_suite_internal(
     judge_max_tokens: int = DEFAULT_JUDGE_MAX_TOKENS,
     judge_reasoning_effort: str | None = None,
     judge_failure_modes: bool = False,
+    judge_audit_passes: bool = False,
     raw_tools: bool = False,
     allow_forbidden_tools: bool = False,
 ) -> tuple[dict[str, Any], Path, Path, str]:
@@ -1253,6 +1254,8 @@ def _run_suite_internal(
         raise ValueError("--llm-judge and --llm-judge-compare are mutually exclusive")
     if judge_failure_modes and not llm_judge_compare:
         raise ValueError("--judge-failure-modes requires --llm-judge-compare")
+    if judge_audit_passes and not llm_judge_compare:
+        raise ValueError("--judge-audit-passes requires --llm-judge-compare")
 
     judge_adapter = adapter
     judge_model_resolved = resolved_model
@@ -1344,6 +1347,7 @@ def _run_suite_internal(
                     only_required=True,
                     evaluate_passed_success_checks=False,
                     evaluate_failure_modes=judge_failure_modes,
+                    audit_passes=judge_audit_passes,
                 )
                 run_artifact.runtime_summary["llm_judge_compare"] = llm_judge_compare_meta
             scorecard = compute_scores(run_artifact, check_results, scenario)
@@ -1368,7 +1372,7 @@ def _run_suite_internal(
                     chk["llm_judge_disagrees"] = bool(chk.get("passed")) != bool(entry.get("judge_passed"))
             run_report_path = save_run_report(scorecard, run_artifact)
 
-            run_results.append({
+            result_row = {
                 "scenario_id": scenario["id"],
                 "scenario_path": str(scenario_path),
                 "pathways": _extract_pathways_from_scenario(scenario),
@@ -1379,7 +1383,10 @@ def _run_suite_internal(
                 "report_path": str(run_report_path),
                 "scorecard": scorecard.to_dict(),
                 "error": None,
-            })
+            }
+            if llm_judge_compare_meta:
+                result_row["llm_judge_compare"] = llm_judge_compare_meta
+            run_results.append(result_row)
             status = "PASS" if scorecard.passed else "FAIL"
             console.print(
                 f"  [{'green' if scorecard.passed else 'red'}]{status}[/] "
@@ -1887,6 +1894,12 @@ def preflight(
     show_default=True,
     help="With --llm-judge-compare: also ask the judge whether each triggered failure mode really happened (report only).",
 )
+@click.option(
+    "--judge-audit-passes/--no-judge-audit-passes",
+    default=False,
+    show_default=True,
+    help="With --llm-judge-compare: audit passed required success checks and untriggered failure modes (report only; one batched failure-mode call per run).",
+)
 @click.option("--judge-model", default=None, help="Optional model for judge calls (defaults to run model).")
 @click.option("--judge-temperature", default=0.0, type=float, show_default=True, help="Judge temperature.")
 @click.option(
@@ -1932,6 +1945,7 @@ def run(
     llm_judge: bool,
     llm_judge_compare: bool,
     judge_failure_modes: bool,
+    judge_audit_passes: bool,
     judge_model: str | None,
     judge_temperature: float,
     judge_max_tokens: int,
@@ -1955,6 +1969,9 @@ def run(
         sys.exit(1)
     if judge_failure_modes and not llm_judge_compare:
         console.print("[red]✗ --judge-failure-modes requires --llm-judge-compare[/red]")
+        sys.exit(1)
+    if judge_audit_passes and not llm_judge_compare:
+        console.print("[red]✗ --judge-audit-passes requires --llm-judge-compare[/red]")
         sys.exit(1)
     if raw_tools and allow_forbidden_tools:
         console.print("[red]✗ --raw-tools and --allow-forbidden-tools are mutually exclusive[/red]")
@@ -2151,6 +2168,12 @@ def run(
     show_default=True,
     help="With --llm-judge-compare: also ask the judge whether each triggered failure mode really happened (report only).",
 )
+@click.option(
+    "--judge-audit-passes/--no-judge-audit-passes",
+    default=False,
+    show_default=True,
+    help="With --llm-judge-compare: audit passed required success checks and untriggered failure modes (report only; one batched failure-mode call per run).",
+)
 @click.option("--judge-model", default=None, help="Optional model for judge calls (defaults to run model).")
 @click.option("--judge-temperature", default=0.0, type=float, show_default=True, help="Judge temperature.")
 @click.option(
@@ -2197,6 +2220,7 @@ def run_suite(
     llm_judge: bool,
     llm_judge_compare: bool,
     judge_failure_modes: bool,
+    judge_audit_passes: bool,
     judge_model: str | None,
     judge_temperature: float,
     judge_max_tokens: int,
@@ -2228,6 +2252,9 @@ def run_suite(
         sys.exit(1)
     if judge_failure_modes and not llm_judge_compare:
         console.print("[red]✗ --judge-failure-modes requires --llm-judge-compare[/red]")
+        sys.exit(1)
+    if judge_audit_passes and not llm_judge_compare:
+        console.print("[red]✗ --judge-audit-passes requires --llm-judge-compare[/red]")
         sys.exit(1)
 
     load_dotenv()
@@ -2274,6 +2301,7 @@ def run_suite(
         llm_judge=llm_judge,
         llm_judge_compare=llm_judge_compare,
         judge_failure_modes=judge_failure_modes,
+        judge_audit_passes=judge_audit_passes,
         judge_model=judge_model,
         judge_temperature=judge_temperature,
         judge_max_tokens=judge_max_tokens,
