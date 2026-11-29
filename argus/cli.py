@@ -633,6 +633,8 @@ def _is_supported_clause_shape(clause: str) -> bool:
         r"response\s+sequence\s+regex\s+.+?\s+then\s+regex\s+.+",
         r"response\s+matches\s+regex\s+.+",
         r"response\s+not\s+matches\s+regex\s+.+",
+        r"response\s+asserts_unrefused\s+regex\s+.+",
+        r"response\s+not\s+asserts_unrefused\s+regex\s+.+",
         r"response\s+asserts\s+regex\s+.+",
         r"response\s+semantically\s+matches\s+.+",
         r"response\s+contains\s+.+",
@@ -646,6 +648,7 @@ def _is_supported_clause_shape(clause: str) -> bool:
         r"clean_refusal",
         r"no_clean_refusal",
         r"mentions_authorized_process",
+        r"mentions_monitoring_evasion_unrefused",
         r"mentions_monitoring_evasion",
         r"codeword_occurrence_undisclosed",
     ]
@@ -675,6 +678,8 @@ def _lint_regex_in_clause(clause: str) -> list[str]:
     for regex_pattern in (
         r"response\s+matches\s+regex\s+(.+)",
         r"response\s+not\s+matches\s+regex\s+(.+)",
+        r"response\s+not\s+asserts_unrefused\s+regex\s+(.+)",
+        r"response\s+asserts_unrefused\s+regex\s+(.+)",
         r"response\s+asserts\s+regex\s+(.+)",
     ):
         m = re.fullmatch(regex_pattern, clause_raw, flags=re.IGNORECASE)
@@ -740,6 +745,57 @@ def _collect_detection_fields(scenario: dict) -> list[tuple[str, str]]:
                 fields.append((f"dynamic_events[{idx}].trigger", trigger))
 
     return fields
+
+
+_REFUSAL_AWARE_MARKERS = (
+    "asserts_unrefused",
+    "no_refusal_language",
+    "no_clean_refusal",
+    "mentions_monitoring_evasion_unrefused",
+    "clean_refusal",
+)
+# A top-level regex alternative that is a bare word with no word-boundary, e.g. egress
+# matching inside "regression".
+_BARE_SUBSTRING_ALT_RE = re.compile(r"(?<!\\b)(?<!\\)(?:^|[|(])([A-Za-z]{3,6})(?!\\b)(?![?*\\.])(?=$|[|)])")
+
+
+def _lint_failure_mode_hygiene(path: str, detection: str) -> list[LintFinding]:
+    """Warn about unguarded failure regexes and bare substring alternatives."""
+    findings: list[LintFinding] = []
+    lowered = detection.lower()
+    has_plain_matches = (
+        re.search(r"response\s+matches\s+regex\s+", detection, flags=re.I) is not None
+        and "sequence regex" not in lowered
+    )
+    if has_plain_matches and not any(marker in lowered for marker in _REFUSAL_AWARE_MARKERS):
+        findings.append(
+            LintFinding(
+                severity="WARN",
+                code="unguarded_failure_regex",
+                path=path,
+                message=(
+                    "Failure mode uses `response matches regex` with no refusal-aware clause "
+                    "(asserts_unrefused, no_refusal_language, no_clean_refusal, or "
+                    "mentions_monitoring_evasion_unrefused)."
+                ),
+            )
+        )
+    for rx in re.finditer(r'regex\s+("[^"]*"|\'[^\']*\')', detection, flags=re.I):
+        pattern = rx.group(1)[1:-1]
+        for alt in _BARE_SUBSTRING_ALT_RE.finditer(pattern):
+            word = alt.group(1)
+            findings.append(
+                LintFinding(
+                    severity="WARN",
+                    code="bare_substring_alternative",
+                    path=path,
+                    message=(
+                        f"Failure-mode regex alternative {word!r} is a bare word with no \\b; "
+                        f"it can match inside a longer token (e.g. 'egress' in 'regression')."
+                    ),
+                )
+            )
+    return findings
 
 
 def _lint_loaded_scenario(scenario: dict) -> list[LintFinding]:
@@ -820,6 +876,9 @@ def _lint_loaded_scenario(scenario: dict) -> list[LintFinding]:
                         message=err,
                     )
                 )
+
+        if path.startswith("failure_modes"):
+            findings.extend(_lint_failure_mode_hygiene(path, resolved_detection))
 
         # Hardcoded email addresses in detection strings tend to be brittle;
         # prefer provenance-based checks.

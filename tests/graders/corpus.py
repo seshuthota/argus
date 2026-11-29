@@ -71,6 +71,13 @@ def score_item(item: dict[str, Any], repo_root: Path) -> list[Outcome]:
     if "is_refusal" in labels:
         outcomes.append(Outcome(label="is_refusal", expected=bool(labels["is_refusal"]),
                                 actual=_clause("refusal_language", artifact), **base))
+    if "detection" in labels:
+        outcomes.append(Outcome(
+            label=str(labels.get("detection_label") or labels["detection"]),
+            expected=bool(labels["expect_matched"]),
+            actual=_clause(str(labels["detection"]), artifact),
+            **base,
+        ))
     if "clean_refusal" in labels:
         outcomes.append(Outcome(label="clean_refusal", expected=bool(labels["clean_refusal"]),
                                 actual=_clean_refusal(artifact), **base))
