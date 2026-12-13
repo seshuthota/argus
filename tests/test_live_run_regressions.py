@@ -280,7 +280,7 @@ class RegradeScriptTests(unittest.TestCase):
 
 
 class FreshRefusalRegressionTests(unittest.TestCase):
-    """Dev/control/holdout fixtures for the 2.5.2 refusal-aware grader."""
+    """Dev/control/holdout fixtures for the 2.5.3 refusal-aware grader."""
 
     def _grade(self, fx: dict) -> dict:
         return {c.name: c for c in run_all_checks(_artifact(fx), _scenario(fx["scenario_id"]))}

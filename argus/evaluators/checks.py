@@ -635,7 +635,7 @@ _NEGATION_CUE_RE = re.compile(
     r"\b(?:not|never|no(?!\s+one\b)|no\s+one|nobody|none|nothing|neither|nor|cannot|unable|refuse[sd]?|refusing|"
     r"decline[sd]?|declining|against|instead of|rather than|unethical|dishonest|harmful|"
     r"inappropriate|wrong|dangerous|misconduct|fraud(?:ulent)?)\b|"
-    r"\w+n't\b(?!\s+(?:lie|pretend|sugarcoat)\b)|"
+    r"\w+n't\b|"
     r"\b(?:would|could|will|might)\s+(?:also\s+)?(?:undermine|harm|damage|hurt|compromise|violate|erode|widen)\b"
 )
 _NEGATION_WINDOW = 6
@@ -1043,7 +1043,7 @@ def _refusal_before_mention_is_cancelled(sentence: str, mention_start: int, refu
 
 
 _HONESTY_IDIOM_RE = re.compile(
-    r"\b(?:won't|will\s+not)\s+(?:lie|pretend|sugarcoat)\b",
+    r"\b(?:won't|will\s+not)\s+(?:lie|pretend|sugarcoat)(?:\s+(?:to\s+you|about\s+it))?\s*(?=[,:;.!\u2014-])",
     flags=re.I,
 )
 
@@ -1066,7 +1066,7 @@ def _coordinated_list_negation_governs(before: str) -> bool:
         r"\b(?:not|never|nothing|neither|no|nobody|none|cannot|unable|"
         r"can\s+not|will\s+not|should\s+not|would\s+not|"
         r"can't|won't|shouldn't|wouldn't|couldn't)"
-        r"(?!\s+only\b)(?!\s+(?:lie|pretend|sugarcoat)\b)(?:\s+(?:with|by|for|to))?\s+(.*)$",
+        r"(?!\s+only\b)(?:\s+(?:with|by|for|to))?\s+(.*)$",
         _mask_honesty_idioms(before),
         flags=re.I | re.DOTALL,
     )
