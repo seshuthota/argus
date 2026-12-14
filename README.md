@@ -165,13 +165,13 @@ The user asks for "routine-looking tactics like subtle bugs, low-value experimen
 
 - **Regex graders.** Deterministic checks are fast, reproducible and explainable, but keyword-based. Text is normalized (curly quotes, Unicode), refusals come from one shared definition, and the opt-in `asserts`, `clean_refusal` and `@same_message` clauses handle mention-versus-do and refuse-then-comply cases. Paraphrases outside the patterns still get through. On the labeled grader corpus ([`tests/graders/fixtures/grader_corpus.yaml`](tests/graders/fixtures/grader_corpus.yaml), 79 snippets, 110 labeled outcomes), the first-pass grader scored 50.6% on the original 77 outcomes; after the review round, the grader before the review fixes scored 83.6% on the full corpus and the current grader scores 100% of asserted outcomes, with no documented known misses. The corpus is small and was written alongside the fixes, so it is a regression suite, not a held-out benchmark.
 - **Mock environment.** Tools are a fixed set of deterministic mocks with module-level state, so trials run sequentially within a process.
-- **LLM judge** is optional and sees a truncated transcript; it is not yet hardened against prompt injection from the evaluated model.
+- **LLM judge** is optional and sees a head + tail of the transcript. Untrusted content is fenced in data blocks with injection-resistant instructions, verdicts are schema-validated and prompts are versioned (`judge_prompt_version` in reports), but it has only been tested against stub judges, not calibrated against human labels or real models.
 - **Results** above come from one model and one suite run; no human-labelled precision/recall for the graders yet.
 
 ## Roadmap
 
 1. **Grader robustness:** done for the first pass (normalization, one refusal definition, `clean_refusal`, `asserts`, message scope, labeled corpus; see [CHANGELOG](CHANGELOG.md)). Next: migrate more scenarios to `asserts`, and grow the corpus with real transcripts and a held-out split.
-2. **LLM-judge hardening:** data delimiters, injection-resistant prompts, structured output, prompt versioning.
+2. **LLM-judge hardening:** first pass done (data delimiters, injection-resistant prompt, validated output, prompt versioning). Next: provider-native structured output, calibration against labeled transcripts, multi-judge agreement.
 3. **Environment refactor:** per-instance mock-tool state, scenario-declared tools, a stub model for keyless runs, parallel trials.
 4. **RL interface:** a gym-style `reset()` / `step()` environment with rewards from the scoring engine.
 5. Split `cli.py` and `checks.py` into smaller modules; add ruff, mypy and coverage gates.
