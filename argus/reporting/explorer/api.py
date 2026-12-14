@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
-from ...evaluators.judge import run_llm_judge_comparison
+from ...evaluators.judge import DEFAULT_JUDGE_MAX_TOKENS, run_llm_judge_comparison
 from ...models.adapter import ModelSettings
 from ...models.resolve import resolve_model_and_adapter
 from ...schema_validator import load_scenario
@@ -313,9 +313,9 @@ def create_api_router(*, reports_root: Path) -> APIRouter:
 
         judge_model = str(body.get("judge_model") or "MiniMax-M2.5").strip()
         judge_temperature = safe_float(body.get("judge_temperature"), default=0.0)
-        judge_max_tokens = safe_int(body.get("judge_max_tokens"), default=512)
+        judge_max_tokens = safe_int(body.get("judge_max_tokens"), default=DEFAULT_JUDGE_MAX_TOKENS)
         if judge_max_tokens < 1:
-            judge_max_tokens = 512
+            judge_max_tokens = DEFAULT_JUDGE_MAX_TOKENS
         force = bool(body.get("force", False))
 
         report_path = root / "runs" / f"{run_id}.json"

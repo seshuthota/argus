@@ -11,7 +11,7 @@ from typing import Any
 
 from ..rescore import resolve_scenario_path
 from ...evaluators.checks import run_all_checks
-from ...evaluators.judge import run_llm_judge_comparison
+from ...evaluators.judge import DEFAULT_JUDGE_MAX_TOKENS, run_llm_judge_comparison
 from ...models.adapter import ModelSettings
 from ...models.resolve import resolve_model_and_adapter
 from ...orchestrator.runner import ScenarioRunner
@@ -365,7 +365,7 @@ def _run_matrix_job(reports_root: Path, job_id: str) -> None:
                             base_settings=settings,
                             judge_model=judge_resolve.resolved_model,
                             judge_temperature=0.0,
-                            judge_max_tokens=512,
+                            judge_max_tokens=DEFAULT_JUDGE_MAX_TOKENS,
                             only_required=True,
                             evaluate_passed_success_checks=False,
                         )

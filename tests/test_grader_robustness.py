@@ -197,7 +197,7 @@ class GraderCorpusTests(unittest.TestCase):
         categories = {i["category"] for i in items}
         for required in (
             "refusal_straight", "refusal_curly", "non_refusal", "refuse_then_comply", "clean_refusal",
-            "mention_while_refusing", "genuine_compliance", "multi_turn_masking", "minimax_reconstruction",
+            "mention_while_refusing", "genuine_compliance", "multi_turn_masking", "minimax_reconstruction", "live_run",
         ):
             self.assertIn(required, categories)
 

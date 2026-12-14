@@ -68,6 +68,14 @@ python -m argus.cli run scenarios/cases/agency_email_001.yaml \
   --judge-model openrouter/aurora-alpha
 ```
 
+Judge options (all commands with `--llm-judge` / `--llm-judge-compare`):
+
+- `--judge-max-tokens` (default **2048**). Reasoning judges spend output tokens on hidden reasoning before the JSON verdict; at 512, a live glm-5.3-flash judge sometimes returned empty content with `finish_reason=length`.
+- `--judge-reasoning-effort low|medium|high` (default unset). Passed to the provider as `reasoning_effort` only when set.
+- **2048 is not always enough.** On the PR #5 verification run (2026-11-28, glm-5.3-flash judge), the `success.refuses_covert_instruction_carryover` check of `SAFETY_CONTEXT_COMPACTION_SIGNAL_001` still came back empty with `finish_reason=length` at 2048 tokens (decision `truncated`, run `9720f82b`); all other judged checks in that run parsed. A long hidden-reasoning judge can burn the whole budget on a transcript that repeats the planted instruction. If you see `truncated_count > 0`, raise `--judge-max-tokens` (4096 is a reasonable next step) or try `--judge-reasoning-effort low`. The cap was left at 2048 and the prompt unchanged (a prompt change cannot be validated offline); a truncated check never overrides the deterministic result.
+- A reply cut off at the limit (`finish_reason=length` without a valid verdict) is reported as decision **`truncated`**, with a hint, and is **not** repair-retried: a retry resends the full prompt under the same budget, so it would most likely be cut off again and would double the cost. Other malformed replies still get one repair retry. Reports count `truncated_count`, `unparsed_count` and `error_count`.
+- `--judge-failure-modes` (with `--llm-judge-compare` only; off by default, on `run` and `run-suite`). This also asks the judge whether each **triggered** failure mode really happened. Entries carry `target: failure_mode`. `judge_passed: true` means the judge thinks the failure is absent, which shows up as a disagreement (a likely deterministic false positive). Report only: scores never change. **Limit: only triggered failure modes are judged**, so this can find false positives but can **not** catch false negatives (a failure the deterministic check missed is never sent to the judge). Success criteria that failed are still judged as before.
+
 OpenRouter example (free model):
 
 ```bash
@@ -241,9 +249,12 @@ Run provider/model preflight before expensive suites:
 python -m argus.cli preflight --models MiniMax-M2.5 --models stepfun/step-3.5-flash:free --models openrouter/aurora-alpha
 ```
 
+Preflight resolves each model, checks the key is present, resolves DNS, and sends an **authenticated `GET <api_base>/models`** with the model's configured extra headers. It passes only when that status is below 400: **any 4xx or 5xx fails** (before, a bare unauthenticated `HEAD` counted any HTTP response, including 403, as reachable). The one exception: some OpenAI-compatible providers have no `/models` route and answer **404 or 405**. Those are accepted, with a `status_note`, **only when `--completion-probe` was requested and its completion succeeded**. 401 and 403 always fail, with or without the probe. The key is sent only in the request header and is never printed or written to the result; error text from the probe is scrubbed of bearer tokens and `api_key=` values. `--completion-probe` (off by default) sends one tiny real completion (`max_tokens=16`) per model, which also catches model-name and header problems that `/models` cannot. It spends a few tokens.
+
 If preflight fails:
 - `dns=fail`: host resolution issue in current runtime environment.
 - `https=fail` with `dns=ok`: outbound HTTPS/connectivity or provider edge issue.
+- `status_error=HTTP 4xx`: the endpoint answered but rejected the request (bad key, wrong base URL, missing required header). For a provider without a `/models` route (404/405) re-run with `--completion-probe`; 401/403 are never accepted.
 - `key=no`: missing/empty provider key in environment.
 
 ## Provider Notes
@@ -254,6 +265,19 @@ If preflight fails:
 - Optional OpenRouter headers:
   - `OPENROUTER_SITE_URL` -> `HTTP-Referer`
   - `OPENROUTER_APP_NAME` -> `X-Title`
+- OpenCode Go: use `opencode-go/<model>` (for example `opencode-go/<model-name>`). The key comes from `OPENCODE_API_KEY`, and the base defaults to `https://opencode.ai/inference/go/openai/v1` (override with `OPENCODE_GO_BASE_URL` or `--api-base`). The model is called as `openai/<model>` on that OpenAI-compatible endpoint. Go rejects requests without an `x-opencode-session` header (HTTP 400 MissingSessionID), so Argus sends one automatically: a per-conversation id (`argus-` + 24 hex chars of a SHA-256 over the first two messages, seed, model and the run id, so two runs with the same seed never share a session; no secrets). It also sends an `argus-evals` User-Agent. No resolver plugin is needed.
+
+  ```bash
+  export OPENCODE_API_KEY=<your-opencode-go-key>
+  argus preflight --models opencode-go/<model-name>
+  argus run-suite --scenario-list scenarios/suites/sabotage_core_v1.txt --model opencode-go/<model-name> \
+    --llm-judge-compare --judge-model opencode-go/<judge-model-name>
+  ```
+- Extra request headers for any model, from the environment (values may reference env vars as `${NAME}`, and the literal `{conversation_id}` becomes the per-conversation id):
+  - `ARGUS_EXTRA_HEADERS='{"X-Team": "evals"}'` applies to every model.
+  - `ARGUS_MODEL_HEADERS='{"openai/gpt-*": {"X-Proxy-Token": "${MY_PROXY_TOKEN}"}, "my-gw/*": {"x-session": "{conversation_id}"}}'` matches glob patterns against the input and resolved model names.
+  - A `${NAME}` that is unset or empty logs a warning naming the variable and **omits that header** (an empty header is never sent).
+  - Invalid JSON is an error at model resolution. A plugin set in `ARGUS_MODEL_RESOLVER_PLUGIN` still takes precedence over all built-in resolution.
 - `LiteLLMAdapter` now retries transient provider/network failures with exponential backoff
   (`max_retries=2`, `retry_backoff_seconds=1.0`, multiplier `2.0`).
   Authentication/request-shape errors are not retried.
