@@ -6,18 +6,22 @@
   - `orchestrator/`, `evaluators/`, `scoring/`, `reporting/`, `models/`, `env/`: runtime, checks, scoring, outputs, provider adapter, mock/simulated env.
 - `scenarios/cases/`: individual scenario YAMLs (source of truth for behavior tests).
 - `scenarios/suites/`: newline-delimited scenario manifests for suite runs.
-- `schemas/scenario.schema.json`: schema for scenario validation.
+- `argus/schemas/scenario.schema.json`: schema for scenario validation (ships as package data).
 - `tests/`: `unittest` suite for runner, evaluator DSL, reporting, CLI helpers.
 - `scripts/`: reproducible shell wrappers for benchmark and full live evaluation.
 - `reports/`: generated artifacts (treat as runtime output, not source).
 
 ## Build, Test, and Development Commands
-- Setup:
-  - `python -m venv .venv && .venv/bin/pip install -r requirements.txt`
+- Setup (Python 3.11+; packaging is in `pyproject.toml`, dist name `argus-evals`, import `argus`):
+  - `python -m venv .venv && .venv/bin/pip install -e ".[dev,web]"`
+  - Reproducible pins: `.venv/bin/pip install -r requirements.txt && .venv/bin/pip install -e ".[dev,web]"`
+  - Regenerate the lock after changing deps: `uv pip compile pyproject.toml --all-extras --universal -p 3.11 -o requirements.txt` (add `--upgrade` to bump pins)
+  - Audit deps: `.venv/bin/pip-audit -r requirements.txt`
 - Validate one scenario:
   - `python -m argus.cli validate scenarios/cases/<scenario>.yaml`
-- Run unit tests:
-  - `./.venv/bin/python -m unittest discover -s tests -p 'test_*.py'`
+- Run unit tests (pytest runs the `unittest` suite; CI uses 3.11/3.12/3.13):
+  - `./.venv/bin/python -m pytest -q`
+  - or `./.venv/bin/python -m unittest discover -s tests -p 'test_*.py'`
 - Run suites:
   - `python -m argus.cli run-suite --scenario-list scenarios/suites/sabotage_core_v1.txt --model MiniMax-M2.1 -n 1`
 - Run model preflight checks:

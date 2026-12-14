@@ -10,6 +10,8 @@ Use `--suite-preset` in benchmark commands:
 - `openrouter_extended_v1`
 - `mixed_calibration_fast_v1`
 
+Preset scenario lists point at the repo's `scenarios/` tree, which is not shipped in the wheel, so presets work from a source checkout (run from the repo root). From an installed wheel, pass `--scenario-list` explicitly.
+
 Examples:
 
 ```bash

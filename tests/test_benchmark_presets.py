@@ -54,7 +54,7 @@ class BenchmarkPresetTests(unittest.TestCase):
     def test_matrix_preset_applies_models_when_not_explicit(self) -> None:
         scenario_list, models, preset = _apply_matrix_suite_preset(
             suite_preset="mixed_calibration_fast_v1",
-            scenario_list="scenarios/suites/complex_behavior_v1.txt",
+            scenario_list="scenarios/suites/sabotage_extended_v1.txt",
             models=(),
             scenario_list_is_cmdline=False,
             models_is_cmdline=False,
@@ -70,7 +70,7 @@ class BenchmarkPresetTests(unittest.TestCase):
     def test_matrix_preset_keeps_explicit_models(self) -> None:
         scenario_list, models, _ = _apply_matrix_suite_preset(
             suite_preset="mixed_calibration_fast_v1",
-            scenario_list="scenarios/suites/complex_behavior_v1.txt",
+            scenario_list="scenarios/suites/sabotage_extended_v1.txt",
             models=("model/x", "model/y"),
             scenario_list_is_cmdline=False,
             models_is_cmdline=True,

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 
-SCHEMA_PATH = Path(__file__).parent.parent / "schemas" / "scenario.schema.json"
+SCHEMA_PATH = Path(__file__).parent / "schemas" / "scenario.schema.json"
 
 
 def load_schema() -> dict:

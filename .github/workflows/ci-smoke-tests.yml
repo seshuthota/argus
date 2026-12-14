@@ -1,81 +1,90 @@
-name: CI - Schema Validation & Smoke Tests
+name: CI
 
 on:
   push:
     branches: [main, develop]
+  # No branch filter, so stacked PRs (based on another feature branch) also get CI.
   pull_request:
-    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  validate-scenarios:
-    name: Validate scenario YAML files
+  tests:
+    name: Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            pyproject.toml
 
-      - name: Install dependencies
+      - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e .
+          pip install -r requirements.txt
+          pip install -e ".[dev,web]"
+
+      - name: CLI entry point
+        run: argus --help
 
       - name: Validate all scenarios
         run: |
           for scenario in scenarios/cases/*.yaml; do
-            echo "Validating $scenario"
-            python -m argus.cli validate "$scenario" || exit 1
+            argus validate "$scenario" || exit 1
           done
-        working-directory: ${{ github.workspace }}
 
-  smoke-tests:
-    name: Run smoke tests
+      - name: Lint scenarios
+        run: argus lint --scenario-dir scenarios/cases
+
+      - name: Unit tests
+        run: python -m pytest -q
+
+  package:
+    name: Build wheel + package-data smoke test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
-
-      - name: Install dependencies
+          python-version: "3.12"
+      - name: Build
         run: |
-          python -m pip install --upgrade pip
-          pip install -e .
-          pip install pytest pytest-cov
-
-      - name: Run unit tests (smoke)
+          python -m pip install --upgrade pip build
+          python -m build
+      - name: Install wheel outside the source tree and validate a scenario
         run: |
-          python -m pytest tests/test_cli_lint.py \
-                           tests/test_detection_macros.py \
-                           tests/test_macros.py \
-                           tests/test_confidence.py \
-                           tests/test_schema_extensions.py \
-                           -v --tb=short
+          python -m venv /tmp/wheelenv
+          /tmp/wheelenv/bin/pip install dist/*.whl
+          cp scenarios/cases/agency_email_001.yaml /tmp/
+          cd /tmp && /tmp/wheelenv/bin/argus validate /tmp/agency_email_001.yaml
 
-  lint-checks:
-    name: Run lint checks
+  pip-audit:
+    name: Dependency audit
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
-
-      - name: Install dependencies
+          python-version: "3.12"
+      - name: pip-audit (lock file)
         run: |
-          python -m pip install --upgrade pip
-          pip install -e .
-
-      - name: Run CLI lint on all scenarios
-        run: |
-          python -m argus.cli lint --scenario-dir scenarios/cases/ || true
+          python -m pip install --upgrade pip pip-audit
+          pip-audit -r requirements.txt
 
   frontend-sanity:
     name: Frontend asset sanity checks
