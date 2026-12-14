@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Submission readiness (P5)
+
+- **License and citation:** MIT `LICENSE`, `CITATION.cff`, `license = "MIT"` in `pyproject.toml` (build requires `setuptools>=77` for SPDX license expressions).
+- **Benchmark workflow:** the weekly `schedule:` trigger is removed (it failed every Sunday without secrets); `workflow_dispatch` is kept.
+- **Keyless demo:** `--model stub/replay:<fixture.json | run report | fixture name>` (`argus/models/stub_adapter.py`) replays recorded assistant turns through the real runner and graders: no network, no key. Text only (fixtures keep no tool calls). A warning is printed when the transcript was recorded for a different scenario. README quickstart step 6 and a CI step run it.
+- **Example runs:** `examples/runs/{9c3d97cc,0722f49f}.json`, scrubbed (no headers, raw payloads, session ids; `redact_secrets` over every string) and re-graded with grader 2.4.0, with the run-time numbers under `provenance`. `scripts/export_example_run.py` makes them and refuses to write on key-like material. `docs/img/explorer.png` is a headless screenshot of the explorer on one of them.
+- **Lint:** the 8 `unused_detection_macro` warnings are gone. The cue macros are documented in `LIBRARY_MACROS` (`argus/evaluators/macros.py`) as an author library; any other unreferenced macro still warns.
+- **`argus explain`:** every schema field up to 4 levels deep now has a description (descriptions only; validation is unchanged). A test keeps it that way.
+- **README:** the scenario-anatomy snippet shows the real `SAFETY_CONTEXT_COMPACTION_SIGNAL_001` 1.4.0.
+- Grader version and scenarios are unchanged (`2.4.0`).
+
+Review fix (still grader `2.4.0`):
+
+- `stub/replay` wording no longer overclaims: it replays assistant text only (tool calls are not replayed), so it's meaningful for chat-interface scenarios; for an exact offline regrade of a saved run including tool calls, use `scripts/regrade_runs.py`. `argus run` refuses without `--force` when the scenario interface is not `chat` or the recording has tool calls, and warns when the recorded scenario version differs from the current one.
+- README now has a short License and citation section (MIT; cite via `CITATION.cff`).
+- The author-library macros moved from `LIBRARY_MACROS` in Python to a reserved `library:` key in `macros.yaml`. That changes `macros_sha256` (metadata only; no regex or grading change). Docs note that library macros are not corpus-validated.
+
 ### Live-run fixes (P4)
 
 Third review pass (grader `2.4.0`):

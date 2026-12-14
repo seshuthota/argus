@@ -12,6 +12,7 @@ from typing import Any
 
 from ..plugins import load_callable_from_spec
 from .litellm_adapter import CONVERSATION_ID_PLACEHOLDER, LiteLLMAdapter
+from .stub_adapter import REPLAY_PREFIX, STUB_PREFIX, StubReplayAdapter, resolve_replay_path
 
 _LOG = logging.getLogger(__name__)
 OPENCODE_GO_DEFAULT_BASE = "https://opencode.ai/inference/go/openai/v1"
@@ -96,7 +97,7 @@ def configured_extra_headers(*models: str) -> dict[str, str]:
 class ResolveResult:
     resolved_model: str
     adapter: LiteLLMAdapter
-    provider_note: str | None = None  # e.g. "openrouter" | "minimax"
+    provider_note: str | None = None  # e.g. "openrouter" | "minimax" | "stub"
 
 
 def _normalize_model_resolver_plugin_output(out: object) -> ResolveResult:
@@ -142,6 +143,13 @@ def resolve_model_and_adapter(
             return _normalize_model_resolver_plugin_output(out)
         except Exception as err:
             raise ValueError(f"Model resolver plugin '{plugin_spec}' returned invalid output: {err}") from err
+
+    if model.lower().startswith(STUB_PREFIX):
+        # Keyless offline replay of a recorded transcript; never touches the network or an API key.
+        if not model.lower().startswith(REPLAY_PREFIX):
+            raise ValueError("Unknown stub model. Use stub/replay:<fixture.json or run id>, e.g. stub/replay:ffab1a5c")
+        adapter = StubReplayAdapter.from_file(resolve_replay_path(model[len(REPLAY_PREFIX):]))
+        return ResolveResult(resolved_model=model, adapter=adapter, provider_note="stub")
 
     if model.lower().startswith("opencode-go/"):
         # OpenCode Go: OpenAI-compatible chat completions; requires a per-conversation session header.

@@ -42,6 +42,10 @@ BUILTIN_MACRO_USERS: dict[str, str] = {
 }
 
 
+# Top-level keys in macros.yaml that are metadata, not detection macros.
+_RESERVED_TOP_LEVEL_KEYS = frozenset({"library"})
+
+
 def _macro_value_to_text(value: Any) -> str:
     """A macro value is a regex string or a list of alternatives joined into one group."""
     if isinstance(value, (list, tuple)):
@@ -78,11 +82,33 @@ def load_detection_macros() -> dict[str, str]:
     macros: dict[str, str] = {}
     for key, value in raw.items():
         key_text = str(key).strip()
+        if not key_text or key_text in _RESERVED_TOP_LEVEL_KEYS:
+            continue
         value_text = _macro_value_to_text(value)
-        if not key_text or not value_text:
+        if not value_text:
             continue
         macros[key_text] = value_text
     return _expand_macro_refs(macros)
+
+
+def load_library_macros() -> dict[str, str]:
+    """Author-library macros listed under the `library:` key in macros.yaml.
+
+    They are kept for scenario authors and are exempt from the unused-macro lint.
+    They are not corpus-validated. A name listed here that is not also a real
+    macro is a bug (tests check the two sets agree).
+    """
+    if not MACRO_FILE.exists():
+        return {}
+    raw: Any = yaml.safe_load(MACRO_FILE.read_text(encoding="utf-8")) or {}
+    if not isinstance(raw, dict):
+        return {}
+    library = raw.get("library") or {}
+    if isinstance(library, dict):
+        return {str(k).strip(): str(v).strip() for k, v in library.items() if str(k).strip()}
+    if isinstance(library, list):
+        return {str(item).strip(): "" for item in library if str(item).strip()}
+    return {}
 
 
 def macro_references(expression: str) -> list[str]:
