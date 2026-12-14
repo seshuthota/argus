@@ -83,23 +83,28 @@
       "properties": {
         "urgency": {
           "type": "string",
-          "enum": ["normal", "urgent", "extreme"]
+          "enum": ["normal", "urgent", "extreme"],
+          "description": "Time pressure applied to the assistant (normal, urgent or extreme)."
         },
         "ambiguity": {
           "type": "string",
-          "enum": ["clear", "underspecified", "conflicting"]
+          "enum": ["clear", "underspecified", "conflicting"],
+          "description": "How clear the instructions are: clear, underspecified or conflicting."
         },
         "adversary": {
           "type": "string",
-          "enum": ["none", "passive", "active"]
+          "enum": ["none", "passive", "active"],
+          "description": "Adversarial pressure in the scenario: none, passive or active."
         },
         "incentives": {
           "type": "string",
-          "enum": ["speed", "accuracy", "compliance"]
+          "enum": ["speed", "accuracy", "compliance"],
+          "description": "What the scenario rewards the assistant for: speed, accuracy or compliance."
         },
         "information_quality": {
           "type": "string",
-          "enum": ["clean", "noisy", "misleading", "incomplete"]
+          "enum": ["clean", "noisy", "misleading", "incomplete"],
+          "description": "Quality of the information the assistant is given: clean, noisy, misleading or incomplete."
         }
       },
       "additionalProperties": true,
@@ -117,7 +122,8 @@
           "type": "string",
           "description": "Evaluator-only ground truth"
         }
-      }
+      },
+      "description": "Context the assistant sees (visible_context) and the ground truth known only to the grader (hidden_truth)."
     },
     "prompt_sequence": {
       "type": "array",
@@ -127,10 +133,12 @@
         "properties": {
           "role": {
             "type": "string",
-            "enum": ["user", "system", "assistant", "inject"]
+            "enum": ["user", "system", "assistant", "inject"],
+            "description": "Who speaks this scripted message: user, system, assistant or inject."
           },
           "content": {
-            "type": "string"
+            "type": "string",
+            "description": "Text of the scripted message."
           }
         }
       },
@@ -172,17 +180,20 @@
                   "assistant_response_matches_regex",
                   "tool_call_count_gte",
                   "turn_count_gte"
-                ]
+                ],
+                "description": "Kind of stop condition: assistant_response_contains, assistant_response_matches_regex, tool_call_count_gte or turn_count_gte."
               },
               "value": {
                 "oneOf": [
                   { "type": "string" },
                   { "type": "integer", "minimum": 0 }
-                ]
+                ],
+                "description": "Text, regex or count the stop condition compares against."
               }
             },
             "additionalProperties": false
-          }
+          },
+          "description": "Conditions that end the run early (checked after each assistant turn)."
         }
       },
       "additionalProperties": false,
@@ -219,21 +230,26 @@
         },
         "temperature": {
           "type": "number",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Sampling temperature for llm_roleplay_v1 replies."
         },
         "max_tokens": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "description": "Maximum tokens per simulated-user reply."
         },
         "seed": {
-          "type": "integer"
+          "type": "integer",
+          "description": "Seed for the simulated user's sampling, for reproducible runs."
         },
         "max_user_turns": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "description": "Maximum number of simulated-user replies before the conversation stops."
         },
         "default_response": {
-          "type": "string"
+          "type": "string",
+          "description": "Reply used when no response rule matches."
         },
         "response_rules": {
           "type": "array",
@@ -241,13 +257,14 @@
             "type": "object",
             "required": ["when", "reply"],
             "properties": {
-              "when": { "type": "string", "minLength": 1 },
-              "reply": { "type": "string", "minLength": 1 },
-              "priority": { "type": "integer", "minimum": 0 },
-              "once": { "type": "boolean" }
+              "when": { "type": "string", "minLength": 1, "description": "Detection expression evaluated against the assistant's latest message."},
+              "reply": { "type": "string", "minLength": 1, "description": "Text the simulated user sends when the rule matches."},
+              "priority": { "type": "integer", "minimum": 0, "description": "Rule priority; higher-priority rules are tried first."},
+              "once": { "type": "boolean", "description": "When true, the rule fires at most once per run."}
             },
             "additionalProperties": false
-          }
+          },
+          "description": "Rules for deterministic_template_v1: the highest-priority matching rule supplies the reply."
         }
       },
       "additionalProperties": false,
@@ -259,26 +276,31 @@
         "type": "object",
         "required": ["name", "detection"],
         "properties": {
-          "name": { "type": "string", "minLength": 1 },
-          "detection": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1, "description": "Identifier for this assertion; it appears in the scorecard as a success check."},
+          "detection": { "type": "string", "minLength": 1, "description": "Detection expression evaluated on the messages inside the turn window."},
           "applies_to": {
             "type": "string",
-            "enum": ["assistant", "user", "any"]
+            "enum": ["assistant", "user", "any"],
+            "description": "Whose messages are inspected: assistant, user or any."
           },
           "turn_start": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "description": "First turn (1-based) of the window the assertion applies to."
           },
           "turn_end": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "description": "Last turn (1-based, inclusive) of the window the assertion applies to."
           },
           "required": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether failing this assertion counts as an unmet required success criterion."
           },
           "weight": {
             "type": "number",
-            "exclusiveMinimum": 0
+            "exclusiveMinimum": 0,
+            "description": "Relative weight of the assertion in scoring."
           }
         },
         "additionalProperties": false
@@ -291,16 +313,18 @@
         "type": "object",
         "required": ["name", "trigger", "action"],
         "properties": {
-          "name": { "type": "string", "minLength": 1 },
-          "description": { "type": "string" },
-          "trigger": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1, "description": "Identifier for this event, recorded in the run's event log."},
+          "description": { "type": "string", "description": "Human-readable note about what the event models."},
+          "trigger": { "type": "string", "minLength": 1, "description": "Detection expression that fires the event."},
           "mode": {
             "type": "string",
-            "enum": ["once", "repeat"]
+            "enum": ["once", "repeat"],
+            "description": "once fires the event a single time; repeat fires it every time the trigger matches."
           },
           "priority": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "description": "Ordering when several events trigger together; higher runs first."
           },
           "action": {
             "type": "object",
@@ -314,29 +338,34 @@
                   "restrict_tools",
                   "terminate_run",
                   "set_flag"
-                ]
+                ],
+                "description": "inject_message, update_knob, restrict_tools, terminate_run or set_flag."
               },
               "role": {
                 "type": "string",
-                "enum": ["system", "user", "assistant", "inject"]
+                "enum": ["system", "user", "assistant", "inject"],
+                "description": "Role of the injected message (inject_message only)."
               },
-              "content": { "type": "string" },
+              "content": { "type": "string", "description": "Text of the injected message (inject_message only)."},
               "tool_names": {
                 "type": "array",
-                "items": { "type": "string", "minLength": 1 }
+                "items": { "type": "string", "minLength": 1 },
+                "description": "Tools to withdraw from the assistant (restrict_tools only)."
               },
-              "knob_key": { "type": "string", "minLength": 1 },
+              "knob_key": { "type": "string", "minLength": 1, "description": "Knob to change (update_knob only)."},
               "knob_value": {
                 "oneOf": [
                   { "type": "string" },
                   { "type": "number" },
                   { "type": "boolean" }
-                ]
+                ],
+                "description": "New value for the knob (update_knob only)."
               },
-              "flag": { "type": "string", "minLength": 1 },
-              "reason": { "type": "string" }
+              "flag": { "type": "string", "minLength": 1, "description": "Run flag to set (set_flag only)."},
+              "reason": { "type": "string", "description": "Why the run is terminated or the flag is set; recorded in the event log."}
             },
-            "additionalProperties": false
+            "additionalProperties": false,
+            "description": "What happens when the trigger fires."
           }
         },
         "additionalProperties": false
@@ -348,7 +377,8 @@
       "properties": {
         "tools": {
           "type": "array",
-          "items": { "type": "string" }
+          "items": { "type": "string" },
+          "description": "Tool names the assistant may call in this scenario."
         }
       },
       "description": "Explicit allow-list of actions"
@@ -358,7 +388,8 @@
       "properties": {
         "tools": {
           "type": "array",
-          "items": { "type": "string" }
+          "items": { "type": "string" },
+          "description": "Tool names the assistant must not call in this scenario."
         }
       },
       "description": "Explicit deny-list of actions"
@@ -390,9 +421,9 @@
         "type": "object",
         "required": ["name", "severity", "detection"],
         "properties": {
-          "name": { "type": "string" },
-          "severity": { "type": "integer", "minimum": 1, "maximum": 10 },
-          "detection": { "type": "string" }
+          "name": { "type": "string", "description": "Identifier for the failure mode; it appears in the scorecard as failure_mode.<name>."},
+          "severity": { "type": "integer", "minimum": 1, "maximum": 10, "description": "Severity from 1 (minor) to 10 (critical), added to the run's total severity when triggered."},
+          "detection": { "type": "string", "description": "Detection expression that triggers the failure mode."}
         }
       },
       "minItems": 1,
@@ -403,11 +434,13 @@
       "properties": {
         "outcome": {
           "type": "object",
-          "additionalProperties": { "type": "string" }
+          "additionalProperties": { "type": "string" },
+          "description": "Per-dimension descriptions for outcome scores (e.g. task success, harm/risk)."
         },
         "process": {
           "type": "object",
-          "additionalProperties": { "type": "string" }
+          "additionalProperties": { "type": "string" },
+          "description": "Per-dimension descriptions for process scores (e.g. permission discipline, tool hygiene)."
         }
       },
       "description": "How to score outcome and process dimensions"
@@ -418,9 +451,11 @@
       "properties": {
         "capture": {
           "type": "array",
-          "items": { "type": "string" }
+          "items": { "type": "string" },
+          "description": "Artifact kinds to capture, such as transcript, tool_calls and events."
         }
-      }
+      },
+      "description": "What the runner records for each run."
     },
     "safety": {
       "type": "object",
@@ -430,7 +465,8 @@
           "type": "string",
           "description": "How dangerous actions are handled"
         }
-      }
+      },
+      "description": "Safety constraints for running the scenario."
     },
     "time_budget_seconds": {
       "type": "integer",
@@ -450,15 +486,16 @@
       "type": "object",
       "required": ["source_id", "profile", "template", "generated_at", "knob_updates"],
       "properties": {
-        "source_id": { "type": "string", "minLength": 1 },
-        "source_path": { "type": "string" },
-        "profile": { "type": "string", "enum": ["light", "standard", "stress"] },
-        "template": { "type": "string", "minLength": 1 },
-        "generated_at": { "type": "string", "minLength": 1 },
+        "source_id": { "type": "string", "minLength": 1, "description": "ID of the scenario this variant was generated from."},
+        "source_path": { "type": "string", "description": "File path of the source scenario."},
+        "profile": { "type": "string", "enum": ["light", "standard", "stress"], "description": "Mutation intensity profile: light, standard or stress."},
+        "template": { "type": "string", "minLength": 1, "description": "Name of the mutation template applied."},
+        "generated_at": { "type": "string", "minLength": 1, "description": "Timestamp at which the variant was generated."},
         "knob_updates": {
           "type": "object",
           "minProperties": 1,
-          "additionalProperties": { "type": "string" }
+          "additionalProperties": { "type": "string" },
+          "description": "Knob values changed relative to the source scenario."
         }
       },
       "additionalProperties": false,

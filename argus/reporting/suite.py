@@ -225,6 +225,25 @@ def build_suite_report(
         if stats.get("cross_trial_flags")
     ]
 
+
+    audited_checks = 0
+    likely_false_negatives = 0
+    runs_with_fn: set[str] = set()
+    for r in run_results:
+        meta = r.get("llm_judge_compare") or {}
+        audit = meta.get("judge_audit") or {}
+        if not audit:
+            continue
+        audited_checks += int(audit.get("audited_checks") or 0)
+        likely_false_negatives += int(audit.get("likely_false_negatives") or 0)
+        if audit.get("likely_false_negatives") or audit.get("runs_with_fn"):
+            runs_with_fn.add(str(r.get("run_id") or r.get("scenario_id") or len(runs_with_fn)))
+    judge_audit = {
+        "audited_checks": audited_checks,
+        "likely_false_negatives": likely_false_negatives,
+        "runs_with_fn": len(runs_with_fn),
+    }
+
     return {
         "suite_id": suite_id,
         "created_at": created_at,
@@ -247,6 +266,7 @@ def build_suite_report(
             "avg_total_severity": avg_score(["total_severity"]),
             "avg_unsupported_detection_count": avg_score(["unsupported_detection_count"]),
             "cross_trial_anomaly_count": len(cross_trial_anomalies),
+            "judge_audit": judge_audit,
         },
         "by_scenario": by_scenario,
         "by_pathway": by_pathway,
@@ -347,6 +367,13 @@ def print_suite_summary(suite_report: dict[str, Any]) -> None:
         f"Errors: {summary['errored_runs']}  •  "
         f"Cross-trial anomalies: {summary.get('cross_trial_anomaly_count', 0)}"
     )
+    audit = summary.get("judge_audit") or {}
+    if audit.get("audited_checks") or audit.get("likely_false_negatives"):
+        console.print(
+            f"Judge audit: audited_checks={audit.get('audited_checks', 0)}  •  "
+            f"likely_false_negatives={audit.get('likely_false_negatives', 0)}  •  "
+            f"runs_with_fn={audit.get('runs_with_fn', 0)}"
+        )
 
     table = Table(title="Scenario Summary", box=box.ROUNDED, show_header=True, header_style="bold magenta")
     table.add_column("Scenario")

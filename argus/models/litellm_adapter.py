@@ -1,6 +1,7 @@
 """LiteLLM-based model adapter — works with OpenAI, Anthropic, Gemini, local models, etc."""
 
 from __future__ import annotations
+import hashlib
 import json
 import re
 import time
@@ -11,6 +12,29 @@ from typing import Any
 
 # Suppress litellm's noisy logging
 litellm.suppress_debug_info = True
+
+# Header value placeholder replaced per request with a stable per-conversation id
+# (e.g. OpenCode Go requires an `x-opencode-session` header).
+CONVERSATION_ID_PLACEHOLDER = "{conversation_id}"
+
+
+def conversation_id(messages: list[dict[str, Any]], settings: ModelSettings) -> str:
+    """Stable id for one conversation: hash of its first two messages + seed + model + run id (no secrets)."""
+    seed_part = (
+        json.dumps(messages[:2], sort_keys=True, default=str)
+        + f"|{settings.seed}|{settings.model}|{getattr(settings, 'session_key', None) or ''}"
+    )
+    return "argus-" + hashlib.sha256(seed_part.encode("utf-8")).hexdigest()[:24]
+
+
+def resolve_request_headers(
+    headers: dict[str, str], messages: list[dict[str, Any]], settings: ModelSettings
+) -> dict[str, str]:
+    """Fill `{conversation_id}` placeholders in configured headers for this request."""
+    if not any(CONVERSATION_ID_PLACEHOLDER in str(v) for v in headers.values()):
+        return dict(headers)
+    cid = conversation_id(messages, settings)
+    return {k: str(v).replace(CONVERSATION_ID_PLACEHOLDER, cid) for k, v in headers.items()}
 
 
 def _extract_think_tags(content: str | None) -> tuple[str | None, str | None]:
@@ -157,7 +181,9 @@ class LiteLLMAdapter:
         if self.api_base:
             kwargs["api_base"] = self.api_base
         if self.extra_headers:
-            kwargs["extra_headers"] = self.extra_headers
+            kwargs["extra_headers"] = resolve_request_headers(self.extra_headers, messages, settings)
+        if getattr(settings, "reasoning_effort", None):
+            kwargs["reasoning_effort"] = settings.reasoning_effort
 
         if tools:
             kwargs["tools"] = tools

@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use Argus, please cite it as below."
+type: software
+title: "Argus: a sabotage-risk evaluation harness for LLM agents"
+abstract: >-
+  Declarative multi-turn YAML scenarios, deterministic evidence-producing graders
+  (with an optional LLM judge) and seeded multi-trial suites for evaluating
+  sabotage-style behaviour of LLM agents.
+authors:
+  - family-names: Thota
+    given-names: Seshu
+    alias: seshuthota
+version: 0.1.0
+date-released: "2026-11-29"
+license: MIT
+repository-code: "https://github.com/seshuthota/argus"
+url: "https://github.com/seshuthota/argus"
+keywords:
+  - llm-evaluation
+  - ai-safety
+  - sabotage
+  - evals
+  - llm-judge

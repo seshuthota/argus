@@ -53,7 +53,7 @@ Outputs:
 - markdown summary (`weekly_drift_report.md`)
 - machine-readable JSON (`weekly_drift_report.json`)
 
-`weekly-benchmark.yml` now supports configurable drift inputs and defaults to strict mode for scheduled runs.
+`weekly-benchmark.yml` now supports configurable drift inputs and is manual-only (`workflow_dispatch`); the weekly schedule was removed.
 
 ## Tool Simulation Semantics
 

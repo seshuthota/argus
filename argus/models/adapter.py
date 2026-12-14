@@ -33,10 +33,15 @@ class ModelSettings:
     """Frozen settings for a model run."""
     model: str
     temperature: float = 0.0
-    max_tokens: int = 2048
+    max_tokens: int = 8192
     seed: int | None = 42
     # Best-effort request timeout (seconds). Adapters may ignore if unsupported.
     timeout_s: float | None = None
+    # Optional reasoning budget hint ("low" | "medium" | "high"); passed as `reasoning_effort` when set.
+    reasoning_effort: str | None = None
+    # Extra input for the per-conversation id sent in session headers (the runner sets the run id, so two runs
+    # with the same seed/prompt, e.g. trials with --seed-step 0, never share a session).
+    session_key: str | None = None
 
 
 class ModelAdapter(Protocol):

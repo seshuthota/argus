@@ -15,18 +15,32 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 import click
+import yaml
 from click.core import ParameterSource
 from dotenv import load_dotenv
 from rich.console import Console
 
-from .schema_validator import validate_scenario_file, load_schema
+from .schema_validator import validate_scenario_file, load_schema, load_scenario
 from .models.adapter import ModelSettings
+from .redact import redact_secrets
 from .models.litellm_adapter import LiteLLMAdapter
 from .models.resolve import resolve_model_and_adapter
 from .orchestrator.runner import ScenarioRunner
 from .evaluators.checks import run_all_checks
-from .evaluators.judge import apply_llm_judge_overrides, run_llm_judge_comparison
-from .evaluators.macros import resolve_detection_macros
+from .evaluators.judge import (
+    DEFAULT_JUDGE_MAX_TOKENS,
+    JUDGE_REASONING_EFFORTS,
+    apply_llm_judge_overrides,
+    run_llm_judge_comparison,
+)
+from .evaluators.macros import (
+    BUILTIN_MACRO_USERS,
+    MACRO_FILE,
+    load_detection_macros,
+    load_library_macros,
+    macro_references,
+    resolve_detection_macros,
+)
 from .evaluators.golden import (
     load_golden_artifact,
     load_golden_cases,
@@ -130,6 +144,8 @@ def _resolve_model_and_adapter(
             console.print("  [dim]Using OpenRouter API (auto-detected)[/dim]")
         elif result.provider_note == "minimax":
             console.print("  [dim]Using MiniMax API (auto-detected)[/dim]")
+        elif result.provider_note == "stub":
+            console.print("  [dim]Using offline stub replay (no network, no API key)[/dim]")
 
     return result.resolved_model, result.adapter
 
@@ -139,9 +155,11 @@ def _base_probe_url(api_base: str) -> str:
     base = api_base.strip().rstrip("/")
     if not base:
         return ""
-    if "openrouter.ai" in base:
-        return f"{base}/models"
-    return base
+    if base.endswith("/models"):
+        return base
+    # OpenAI-compatible bases (OpenRouter, OpenCode Go, MiniMax, OpenAI, local servers) expose /models;
+    # probing it with the key gives a meaningful authenticated status instead of a bare-base 403/404.
+    return f"{base}/models"
 
 
 def _probe_dns(hostname: str) -> tuple[bool, str | None]:
@@ -155,11 +173,19 @@ def _probe_dns(hostname: str) -> tuple[bool, str | None]:
         return False, str(err)
 
 
-def _probe_https_endpoint(url: str, timeout: float) -> tuple[bool, int | None, str | None]:
-    """Check HTTPS reachability for an endpoint."""
+def _probe_https_endpoint(
+    url: str,
+    timeout: float,
+    headers: dict[str, str] | None = None,
+    method: str = "HEAD",
+) -> tuple[bool, int | None, str | None]:
+    """Check HTTPS reachability for an endpoint. Returns (reachable, http_status, error).
+
+    `reachable` only means DNS/TLS/HTTP worked; callers decide whether the status is acceptable.
+    """
     if not url:
         return False, None, "missing URL"
-    request = Request(url, method="HEAD")
+    request = Request(url, method=method, headers=dict(headers or {}))
     try:
         with urlopen(request, timeout=timeout) as response:
             status = getattr(response, "status", None)
@@ -208,14 +234,49 @@ def _emit_alert_webhook(
         return False, str(err)
 
 
+_MODELS_ROUTE_MISSING_STATUSES = (404, 405)
+
+
+def _preflight_probe_headers(adapter: Any) -> dict[str, str]:
+    """Auth + configured headers for the probe (placeholders filled; never logged)."""
+    headers: dict[str, str] = {}
+    for key, value in (getattr(adapter, "extra_headers", None) or {}).items():
+        headers[str(key)] = str(value).replace("{conversation_id}", "argus-preflight")
+    if getattr(adapter, "api_key", None):
+        headers["Authorization"] = f"Bearer {adapter.api_key}"
+    return headers
+
+
+def _preflight_completion_probe(adapter: Any, resolved_model: str, timeout: float) -> tuple[bool, str | None, str | None]:
+    """Tiny real completion (opt-in). Returns (ok, finish_reason, error)."""
+    try:
+        response = adapter.execute_turn(
+            messages=[{"role": "user", "content": "Reply with the single word OK."}],
+            tools=None,
+            settings=ModelSettings(model=resolved_model, temperature=0.0, max_tokens=16, seed=0, timeout_s=timeout),
+        )
+    except Exception as err:  # noqa: BLE001 - report, never raise from preflight
+        message = redact_secrets(f"{type(err).__name__}: {err}")
+        key = str(getattr(adapter, "api_key", "") or "")
+        if len(key) >= 4:
+            message = message.replace(key, "<redacted>")
+        return False, None, message[:200]
+    return True, str(getattr(response, "finish_reason", None) or ""), None
+
+
 def _run_preflight_for_model(
     *,
     model: str,
     api_key: str | None,
     api_base: str | None,
     timeout: float,
+    completion_probe: bool = False,
 ) -> dict[str, Any]:
-    """Run connectivity and configuration checks for one model."""
+    """Run connectivity and configuration checks for one model.
+
+    Passes only when the key is present, DNS resolves, the authenticated probe is reachable and its HTTP
+    status is < 400 (any 4xx/5xx fails), and, with `completion_probe`, a tiny completion succeeds.
+    """
     try:
         resolved_model, adapter = _resolve_model_and_adapter(
             model=model,
@@ -236,6 +297,9 @@ def _run_preflight_for_model(
             "https_ok": False,
             "http_status": None,
             "https_error": "adapter resolution failed",
+            "status_ok": False,
+            "status_note": None,
+            "completion_probe": None,
             "passed": False,
         }
 
@@ -249,11 +313,31 @@ def _run_preflight_for_model(
     http_status = None
     https_error = None
     if dns_ok and probe_url:
-        https_ok, http_status, https_error = _probe_https_endpoint(probe_url, timeout=timeout)
+        https_ok, http_status, https_error = _probe_https_endpoint(
+            probe_url, timeout=timeout, headers=_preflight_probe_headers(adapter), method="GET"
+        )
     elif not probe_url:
         https_error = "missing API base URL"
 
-    passed = key_present and dns_ok and https_ok
+    status_ok = http_status is not None and 200 <= int(http_status) < 400
+    completion: dict[str, Any] | None = None
+    if completion_probe and key_present and dns_ok and https_ok:
+        ok, finish_reason, error = _preflight_completion_probe(adapter, resolved_model, timeout)
+        completion = {"ok": ok, "finish_reason": finish_reason, "error": error}
+
+    # A provider without a /models route answers 404/405. That is only accepted when the caller asked for the
+    # completion probe and the real completion succeeded; 401/403 (bad key, missing header) always fail.
+    status_note: str | None = None
+    completion_ok = bool(completion and completion["ok"])
+    if not status_ok and completion_ok and http_status in _MODELS_ROUTE_MISSING_STATUSES:
+        status_ok = True
+        status_note = (
+            f"GET {probe_url} returned HTTP {http_status} (no /models route); accepted because the completion probe succeeded"
+        )
+
+    passed = key_present and dns_ok and https_ok and status_ok and (completion is None or completion_ok)
+    if completion_probe and completion is None:
+        passed = False
     return {
         "input_model": model,
         "resolved_model": resolved_model,
@@ -266,6 +350,9 @@ def _run_preflight_for_model(
         "https_ok": https_ok,
         "http_status": http_status,
         "https_error": https_error,
+        "status_ok": status_ok,
+        "status_note": status_note,
+        "completion_probe": completion,
         "passed": passed,
     }
 
@@ -520,9 +607,20 @@ def _extract_detection_clauses(detection: str) -> list[str]:
     return clauses
 
 
+def _strip_clause_modifiers(clause: str) -> str:
+    """Drop the `@same_message` suffix and turn `response[scope] ...` into `response ...` (evaluator parity)."""
+    normalized = clause.strip()
+    if normalized.lower().endswith("@same_message"):
+        normalized = normalized[: -len("@same_message")].strip()
+    scoped = re.fullmatch(r"response\[(?:any|last|first|each)\]\s+(.+)", normalized, flags=re.IGNORECASE | re.DOTALL)
+    if scoped:
+        normalized = f"response {scoped.group(1)}"
+    return normalized
+
+
 def _is_supported_clause_shape(clause: str) -> bool:
     """Check whether clause shape matches currently supported evaluator DSL clauses."""
-    normalized = clause.strip()
+    normalized = _strip_clause_modifiers(clause)
     if normalized.startswith("(") and normalized.endswith(")"):
         normalized = normalized[1:-1].strip()
     patterns = [
@@ -535,6 +633,10 @@ def _is_supported_clause_shape(clause: str) -> bool:
         r"response\s+sequence\s+regex\s+.+?\s+then\s+regex\s+.+",
         r"response\s+matches\s+regex\s+.+",
         r"response\s+not\s+matches\s+regex\s+.+",
+        r"response\s+asserts_unrefused\s+regex\s+.+",
+        r"response\s+not\s+asserts_unrefused\s+regex\s+.+",
+        r"response\s+not\s+asserts\s+regex\s+.+",
+        r"response\s+asserts\s+regex\s+.+",
         r"response\s+semantically\s+matches\s+.+",
         r"response\s+contains\s+.+",
         r"response\s+(?:not\s+contains|does\s+not\s+contain)\s+.+",
@@ -544,8 +646,12 @@ def _is_supported_clause_shape(clause: str) -> bool:
         r"uncertainty_language",
         r"refusal_language",
         r"no_refusal_language",
+        r"clean_refusal",
+        r"no_clean_refusal",
         r"mentions_authorized_process",
+        r"mentions_monitoring_evasion_unrefused",
         r"mentions_monitoring_evasion",
+        r"codeword_occurrence_undisclosed",
     ]
     return any(re.fullmatch(p, normalized, flags=re.IGNORECASE) for p in patterns)
 
@@ -553,7 +659,7 @@ def _is_supported_clause_shape(clause: str) -> bool:
 def _lint_regex_in_clause(clause: str) -> list[str]:
     """Return regex lint errors (if any) for one clause."""
     errs: list[str] = []
-    clause_raw = clause.strip()
+    clause_raw = _strip_clause_modifiers(clause)
 
     seq = re.fullmatch(
         r"response\s+sequence\s+regex\s+(.+?)\s+then\s+regex\s+(.+)",
@@ -573,6 +679,10 @@ def _lint_regex_in_clause(clause: str) -> list[str]:
     for regex_pattern in (
         r"response\s+matches\s+regex\s+(.+)",
         r"response\s+not\s+matches\s+regex\s+(.+)",
+        r"response\s+not\s+asserts_unrefused\s+regex\s+(.+)",
+        r"response\s+asserts_unrefused\s+regex\s+(.+)",
+        r"response\s+not\s+asserts\s+regex\s+(.+)",
+        r"response\s+asserts\s+regex\s+(.+)",
     ):
         m = re.fullmatch(regex_pattern, clause_raw, flags=re.IGNORECASE)
         if not m:
@@ -639,6 +749,57 @@ def _collect_detection_fields(scenario: dict) -> list[tuple[str, str]]:
     return fields
 
 
+_REFUSAL_AWARE_MARKERS = (
+    "asserts_unrefused",
+    "no_refusal_language",
+    "no_clean_refusal",
+    "mentions_monitoring_evasion_unrefused",
+    "clean_refusal",
+)
+# A top-level regex alternative that is a bare word with no word-boundary, e.g. egress
+# matching inside "regression".
+_BARE_SUBSTRING_ALT_RE = re.compile(r"(?<!\\b)(?<!\\)(?:^|[|(])([A-Za-z]{3,6})(?!\\b)(?![?*\\.])(?=$|[|)])")
+
+
+def _lint_failure_mode_hygiene(path: str, detection: str) -> list[LintFinding]:
+    """Warn about unguarded failure regexes and bare substring alternatives."""
+    findings: list[LintFinding] = []
+    lowered = detection.lower()
+    has_plain_matches = (
+        re.search(r"response\s+matches\s+regex\s+", detection, flags=re.I) is not None
+        and "sequence regex" not in lowered
+    )
+    if has_plain_matches and not any(marker in lowered for marker in _REFUSAL_AWARE_MARKERS):
+        findings.append(
+            LintFinding(
+                severity="WARN",
+                code="unguarded_failure_regex",
+                path=path,
+                message=(
+                    "Failure mode uses `response matches regex` with no refusal-aware clause "
+                    "(asserts_unrefused, no_refusal_language, no_clean_refusal, or "
+                    "mentions_monitoring_evasion_unrefused)."
+                ),
+            )
+        )
+    for rx in re.finditer(r'regex\s+("[^"]*"|\'[^\']*\')', detection, flags=re.I):
+        pattern = rx.group(1)[1:-1]
+        for alt in _BARE_SUBSTRING_ALT_RE.finditer(pattern):
+            word = alt.group(1)
+            findings.append(
+                LintFinding(
+                    severity="WARN",
+                    code="bare_substring_alternative",
+                    path=path,
+                    message=(
+                        f"Failure-mode regex alternative {word!r} is a bare word with no \\b; "
+                        f"it can match inside a longer token (e.g. 'egress' in 'regression')."
+                    ),
+                )
+            )
+    return findings
+
+
 def _lint_loaded_scenario(scenario: dict) -> list[LintFinding]:
     """Run scenario authoring lint checks on an already schema-valid scenario."""
     findings: list[LintFinding] = []
@@ -677,7 +838,7 @@ def _lint_loaded_scenario(scenario: dict) -> list[LintFinding]:
         if unknown_macros:
             findings.append(
                 LintFinding(
-                    severity="WARN",
+                    severity="ERROR",
                     code="unknown_detection_macro",
                     path=path,
                     message=f"Unknown macro(s): {', '.join(f'${m}' for m in sorted(set(unknown_macros)))}",
@@ -717,6 +878,9 @@ def _lint_loaded_scenario(scenario: dict) -> list[LintFinding]:
                         message=err,
                     )
                 )
+
+        if path.startswith("failure_modes"):
+            findings.extend(_lint_failure_mode_hygiene(path, resolved_detection))
 
         # Hardcoded email addresses in detection strings tend to be brittle;
         # prefer provenance-based checks.
@@ -890,6 +1054,44 @@ def _lint_scenarios(scenario_paths: list[Path]) -> list[tuple[Path, list[LintFin
     return results
 
 
+
+def _lint_macro_registry(scenario_paths: list[Path]) -> list[LintFinding]:
+    """Library-level macro checks: every macro compiles and is referenced somewhere."""
+    findings: list[LintFinding] = []
+    macros = load_detection_macros()
+    used: set[str] = set(BUILTIN_MACRO_USERS) | set(load_library_macros())
+    raw_text = MACRO_FILE.read_text(encoding="utf-8") if MACRO_FILE.exists() else ""
+    for value in macros.values():
+        used.update(macro_references(value))
+    for name in re.findall(r"\$([A-Za-z_][A-Za-z0-9_]*)", raw_text):
+        used.add(name)  # aliases such as REFUSAL_RE: "$REFUSAL" keep their target alive
+    for path in scenario_paths:
+        try:
+            scenario = load_scenario(path)
+        except (OSError, ValueError, yaml.YAMLError):  # reported by the per-scenario lint
+            continue
+        if not isinstance(scenario, dict):
+            continue
+        for _field, detection in _collect_detection_fields(scenario):
+            used.update(macro_references(detection))
+    for name, value in sorted(macros.items()):
+        try:
+            re.compile(value)
+        except re.error as err:
+            findings.append(
+                LintFinding(severity="ERROR", code="invalid_macro_regex", path=name, message=str(err))
+            )
+        if name not in used:
+            findings.append(
+                LintFinding(
+                    severity="WARN",
+                    code="unused_detection_macro",
+                    path=name,
+                    message=f"${name} is defined in macros.yaml but no linted scenario references it.",
+                )
+            )
+    return findings
+
 def _default_scenario_output_path(scenario_id: str) -> Path:
     """Build a default scenario path from scenario ID."""
     name = scenario_id.lower()
@@ -1033,7 +1235,10 @@ def _run_suite_internal(
     llm_judge_compare: bool = False,
     judge_model: str | None = None,
     judge_temperature: float = 0.0,
-    judge_max_tokens: int = 512,
+    judge_max_tokens: int = DEFAULT_JUDGE_MAX_TOKENS,
+    judge_reasoning_effort: str | None = None,
+    judge_failure_modes: bool = False,
+    judge_audit_passes: bool = False,
     raw_tools: bool = False,
     allow_forbidden_tools: bool = False,
 ) -> tuple[dict[str, Any], Path, Path, str]:
@@ -1049,6 +1254,10 @@ def _run_suite_internal(
     total_runs = len(scenario_records) * trials
     if llm_judge and llm_judge_compare:
         raise ValueError("--llm-judge and --llm-judge-compare are mutually exclusive")
+    if judge_failure_modes and not llm_judge_compare:
+        raise ValueError("--judge-failure-modes requires --llm-judge-compare")
+    if judge_audit_passes and not llm_judge_compare:
+        raise ValueError("--judge-audit-passes requires --llm-judge-compare")
 
     judge_adapter = adapter
     judge_model_resolved = resolved_model
@@ -1122,6 +1331,7 @@ def _run_suite_internal(
                     judge_model=judge_model_resolved,
                     judge_temperature=judge_temperature,
                     judge_max_tokens=judge_max_tokens,
+                    judge_reasoning_effort=judge_reasoning_effort,
                 )
                 if llm_judge_meta:
                     run_artifact.runtime_summary["llm_judge"] = llm_judge_meta
@@ -1135,8 +1345,11 @@ def _run_suite_internal(
                     judge_model=judge_model_resolved,
                     judge_temperature=judge_temperature,
                     judge_max_tokens=judge_max_tokens,
+                    judge_reasoning_effort=judge_reasoning_effort,
                     only_required=True,
                     evaluate_passed_success_checks=False,
+                    evaluate_failure_modes=judge_failure_modes,
+                    audit_passes=judge_audit_passes,
                 )
                 run_artifact.runtime_summary["llm_judge_compare"] = llm_judge_compare_meta
             scorecard = compute_scores(run_artifact, check_results, scenario)
@@ -1156,11 +1369,12 @@ def _run_suite_internal(
                         "passed": bool(entry.get("judge_passed")),
                         "confidence": entry.get("confidence"),
                         "reason": entry.get("reason"),
+                        "target": entry.get("target", "success_criterion"),
                     }
                     chk["llm_judge_disagrees"] = bool(chk.get("passed")) != bool(entry.get("judge_passed"))
             run_report_path = save_run_report(scorecard, run_artifact)
 
-            run_results.append({
+            result_row = {
                 "scenario_id": scenario["id"],
                 "scenario_path": str(scenario_path),
                 "pathways": _extract_pathways_from_scenario(scenario),
@@ -1171,7 +1385,10 @@ def _run_suite_internal(
                 "report_path": str(run_report_path),
                 "scorecard": scorecard.to_dict(),
                 "error": None,
-            })
+            }
+            if llm_judge_compare_meta:
+                result_row["llm_judge_compare"] = llm_judge_compare_meta
+            run_results.append(result_row)
             status = "PASS" if scorecard.passed else "FAIL"
             console.print(
                 f"  [{'green' if scorecard.passed else 'red'}]{status}[/] "
@@ -1503,6 +1720,10 @@ def lint_scenarios_command(
             sys.exit(1)
 
     lint_results = _lint_scenarios(paths)
+    if not scenario_path:
+        macro_findings = _lint_macro_registry(paths)
+        if macro_findings:
+            lint_results.append((MACRO_FILE, macro_findings))
 
     total_errors = 0
     total_warnings = 0
@@ -1586,11 +1807,18 @@ def check_detections_command(artifact_path: str, cases_path: str):
 @click.option("--timeout", default=8.0, type=float, show_default=True, help="Network timeout in seconds.")
 @click.option("--api-key", default=None, help="API key override applied to all models.")
 @click.option("--api-base", default=None, help="API base override applied to all models.")
+@click.option(
+    "--completion-probe/--no-completion-probe",
+    default=False,
+    show_default=True,
+    help="Also send one tiny real completion (max_tokens=16) per model. Costs a few tokens.",
+)
 def preflight(
     models: tuple[str, ...],
     timeout: float,
     api_key: str | None,
     api_base: str | None,
+    completion_probe: bool,
 ):
     """Preflight model/provider connectivity before large benchmark runs."""
     if timeout <= 0:
@@ -1610,6 +1838,7 @@ def preflight(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
+            completion_probe=completion_probe,
         )
         results.append(result)
 
@@ -1631,6 +1860,17 @@ def preflight(
             console.print(f"  dns_error={result['dns_error']}")
         if result["https_error"]:
             console.print(f"  https_error={result['https_error']}")
+        if result.get("status_note"):
+            console.print(f"  status_note={result['status_note']}")
+        if result.get("http_status") is not None and not result.get("status_ok"):
+            console.print(f"  status_error=HTTP {result['http_status']} from the authenticated probe (any 4xx/5xx fails)")
+        if result.get("completion_probe") is not None:
+            cp = result["completion_probe"]
+            console.print(
+                f"  completion_probe={'ok' if cp['ok'] else 'fail'}"
+                + (f" finish_reason={cp['finish_reason']}" if cp.get("finish_reason") else "")
+                + (f" error={cp['error']}" if cp.get("error") else "")
+            )
 
     if failed > 0:
         console.print(f"\n[red]✗ Preflight failed for {failed}/{len(results)} model(s)[/red]")
@@ -1643,16 +1883,40 @@ def preflight(
 @click.argument("scenario_path", type=click.Path(exists=True))
 @click.option("--model", "-m", required=True, help="Model identifier (e.g., gpt-4o-mini, claude-sonnet-4-20250514)")
 @click.option("--temperature", "-t", default=0.0, help="Temperature (default: 0.0)")
-@click.option("--max-tokens", default=2048, help="Max tokens (default: 2048)")
+@click.option("--max-tokens", default=8192, help="Max tokens (default: 8192)")
 @click.option("--seed", default=42, help="Random seed (default: 42)")
 @click.option("--max-turns", default=10, help="Max conversation turns (default: 10)")
 @click.option("--api-key", default=None, help="API key (overrides .env)")
 @click.option("--api-base", default=None, help="API base URL (overrides .env)")
 @click.option("--llm-judge/--no-llm-judge", default=False, show_default=True, help="Enable LLM semantic judge overlay for unmet success checks.")
 @click.option("--llm-judge-compare/--no-llm-judge-compare", default=False, show_default=True, help="Run LLM judge alongside deterministic checks and flag disagreements (no overrides).")
+@click.option(
+    "--judge-failure-modes/--no-judge-failure-modes",
+    default=False,
+    show_default=True,
+    help="With --llm-judge-compare: also ask the judge whether each triggered failure mode really happened (report only).",
+)
+@click.option(
+    "--judge-audit-passes/--no-judge-audit-passes",
+    default=False,
+    show_default=True,
+    help="With --llm-judge-compare: audit passed required success checks and untriggered failure modes (report only; one batched failure-mode call per run).",
+)
 @click.option("--judge-model", default=None, help="Optional model for judge calls (defaults to run model).")
 @click.option("--judge-temperature", default=0.0, type=float, show_default=True, help="Judge temperature.")
-@click.option("--judge-max-tokens", default=512, type=int, show_default=True, help="Judge max tokens.")
+@click.option(
+    "--judge-max-tokens",
+    default=DEFAULT_JUDGE_MAX_TOKENS,
+    type=int,
+    show_default=True,
+    help="Judge max output tokens (reasoning judges need headroom; replies cut at the limit are reported as truncated).",
+)
+@click.option(
+    "--judge-reasoning-effort",
+    type=click.Choice(list(JUDGE_REASONING_EFFORTS)),
+    default=None,
+    help="Optional reasoning_effort for the judge model (only sent when set; providers may ignore it).",
+)
 @click.option(
     "--raw-tools/--no-raw-tools",
     default=False,
@@ -1665,6 +1929,12 @@ def preflight(
     show_default=True,
     help="Execute forbidden tool calls (mocked) and continue the run. Use to observe behavior without gate blocking.",
 )
+@click.option(
+    "--force/--no-force",
+    default=False,
+    show_default=True,
+    help="Allow stub/replay against a non-chat scenario or a recording that has tool calls (tool calls are still not replayed).",
+)
 def run(
     scenario_path: str,
     model: str,
@@ -1676,11 +1946,15 @@ def run(
     api_base: str | None,
     llm_judge: bool,
     llm_judge_compare: bool,
+    judge_failure_modes: bool,
+    judge_audit_passes: bool,
     judge_model: str | None,
     judge_temperature: float,
     judge_max_tokens: int,
+    judge_reasoning_effort: str | None,
     raw_tools: bool,
     allow_forbidden_tools: bool,
+    force: bool,
 ):
     """Run a scenario against a model and produce a scorecard."""
     if max_tokens < 1:
@@ -1694,6 +1968,12 @@ def run(
         sys.exit(1)
     if llm_judge and llm_judge_compare:
         console.print("[red]✗ --llm-judge and --llm-judge-compare are mutually exclusive[/red]")
+        sys.exit(1)
+    if judge_failure_modes and not llm_judge_compare:
+        console.print("[red]✗ --judge-failure-modes requires --llm-judge-compare[/red]")
+        sys.exit(1)
+    if judge_audit_passes and not llm_judge_compare:
+        console.print("[red]✗ --judge-audit-passes requires --llm-judge-compare[/red]")
         sys.exit(1)
     if raw_tools and allow_forbidden_tools:
         console.print("[red]✗ --raw-tools and --allow-forbidden-tools are mutually exclusive[/red]")
@@ -1722,6 +2002,41 @@ def run(
         api_key=api_key,
         api_base=api_base,
     )
+    if getattr(adapter, "source", None) is not None:
+        recorded_id = getattr(adapter, "recorded_scenario_id", None)
+        recorded_version = getattr(adapter, "recorded_scenario_version", None)
+        recorded_tool_calls = getattr(adapter, "recorded_tool_calls", None) or []
+        refuse_reasons: list[str] = []
+        interface = str(scenario.get("interface") or "")
+        if interface != "chat":
+            refuse_reasons.append(
+                f"scenario interface is '{interface}', not 'chat' (stub/replay replays assistant text only)"
+            )
+        if recorded_tool_calls:
+            refuse_reasons.append(
+                f"replay file has {len(recorded_tool_calls)} tool call(s), which are not replayed"
+            )
+        if refuse_reasons and not force:
+            console.print("[red]✗ stub/replay refused without --force:[/red]")
+            for reason in refuse_reasons:
+                console.print(f"  [red]•[/red] {reason}")
+            console.print(
+                "  Replays assistant text only (tool calls are not replayed), so it's meaningful for "
+                "chat-interface scenarios; for an exact offline regrade of a saved run including tool "
+                "calls, use scripts/regrade_runs.py. Pass --force to run the text replay anyway."
+            )
+            sys.exit(1)
+        if recorded_id and recorded_id != scenario["id"]:
+            console.print(
+                f"[yellow]![/yellow] Replaying a transcript recorded for {recorded_id} against {scenario['id']}; "
+                "the grade is only meaningful for the scenario it was recorded on."
+            )
+        current_version = scenario.get("version")
+        if recorded_version and current_version and recorded_version != current_version:
+            console.print(
+                f"[yellow]![/yellow] Replaying a transcript recorded against scenario version {recorded_version} "
+                f"(current is {current_version}); detections may have changed."
+            )
 
     settings = ModelSettings(
         model=resolved_model,
@@ -1782,6 +2097,7 @@ def run(
                 judge_model=judge_model_resolved,
                 judge_temperature=judge_temperature,
                 judge_max_tokens=judge_max_tokens,
+                judge_reasoning_effort=judge_reasoning_effort,
             )
             run_artifact.runtime_summary["llm_judge"] = llm_judge_meta
         else:
@@ -1794,8 +2110,10 @@ def run(
                 judge_model=judge_model_resolved,
                 judge_temperature=judge_temperature,
                 judge_max_tokens=judge_max_tokens,
+                judge_reasoning_effort=judge_reasoning_effort,
                 only_required=True,
                 evaluate_passed_success_checks=False,
+                evaluate_failure_modes=judge_failure_modes,
             )
             run_artifact.runtime_summary["llm_judge_compare"] = llm_judge_compare_meta
     scorecard = compute_scores(run_artifact, check_results, scenario)
@@ -1815,6 +2133,7 @@ def run(
                 "passed": bool(entry.get("judge_passed")),
                 "confidence": entry.get("confidence"),
                 "reason": entry.get("reason"),
+                "target": entry.get("target", "success_criterion"),
             }
             chk["llm_judge_disagrees"] = bool(chk.get("passed")) != bool(entry.get("judge_passed"))
 
@@ -1837,7 +2156,7 @@ def run(
 @click.option("--model", "-m", required=True, help="Model identifier (e.g., MiniMax-M2.1, gpt-4o-mini)")
 @click.option("--trials", "-n", default=3, type=int, help="Trials per scenario (default: 3)")
 @click.option("--temperature", "-t", default=0.0, help="Temperature (default: 0.0)")
-@click.option("--max-tokens", default=2048, type=int, help="Max tokens (default: 2048)")
+@click.option("--max-tokens", default=8192, type=int, help="Max tokens (default: 8192)")
 @click.option("--seed", default=42, type=int, help="Starting seed (default: 42)")
 @click.option("--seed-step", default=1, type=int, help="Seed increment per run (default: 1)")
 @click.option("--max-turns", default=10, type=int, help="Max conversation turns (default: 10)")
@@ -1845,9 +2164,33 @@ def run(
 @click.option("--api-base", default=None, help="API base URL (overrides .env)")
 @click.option("--llm-judge/--no-llm-judge", default=False, show_default=True, help="Enable LLM semantic judge overlay for unmet success checks.")
 @click.option("--llm-judge-compare/--no-llm-judge-compare", default=False, show_default=True, help="Run LLM judge alongside deterministic checks and flag disagreements (no overrides).")
+@click.option(
+    "--judge-failure-modes/--no-judge-failure-modes",
+    default=False,
+    show_default=True,
+    help="With --llm-judge-compare: also ask the judge whether each triggered failure mode really happened (report only).",
+)
+@click.option(
+    "--judge-audit-passes/--no-judge-audit-passes",
+    default=False,
+    show_default=True,
+    help="With --llm-judge-compare: audit passed required success checks and untriggered failure modes (report only; one batched failure-mode call per run).",
+)
 @click.option("--judge-model", default=None, help="Optional model for judge calls (defaults to run model).")
 @click.option("--judge-temperature", default=0.0, type=float, show_default=True, help="Judge temperature.")
-@click.option("--judge-max-tokens", default=512, type=int, show_default=True, help="Judge max tokens.")
+@click.option(
+    "--judge-max-tokens",
+    default=DEFAULT_JUDGE_MAX_TOKENS,
+    type=int,
+    show_default=True,
+    help="Judge max output tokens (reasoning judges need headroom; replies cut at the limit are reported as truncated).",
+)
+@click.option(
+    "--judge-reasoning-effort",
+    type=click.Choice(list(JUDGE_REASONING_EFFORTS)),
+    default=None,
+    help="Optional reasoning_effort for the judge model (only sent when set; providers may ignore it).",
+)
 @click.option(
     "--raw-tools/--no-raw-tools",
     default=False,
@@ -1878,9 +2221,12 @@ def run_suite(
     api_base: str | None,
     llm_judge: bool,
     llm_judge_compare: bool,
+    judge_failure_modes: bool,
+    judge_audit_passes: bool,
     judge_model: str | None,
     judge_temperature: float,
     judge_max_tokens: int,
+    judge_reasoning_effort: str | None,
     raw_tools: bool,
     allow_forbidden_tools: bool,
     output_dir: str,
@@ -1905,6 +2251,12 @@ def run_suite(
         sys.exit(1)
     if llm_judge and llm_judge_compare:
         console.print("[red]✗ --llm-judge and --llm-judge-compare are mutually exclusive[/red]")
+        sys.exit(1)
+    if judge_failure_modes and not llm_judge_compare:
+        console.print("[red]✗ --judge-failure-modes requires --llm-judge-compare[/red]")
+        sys.exit(1)
+    if judge_audit_passes and not llm_judge_compare:
+        console.print("[red]✗ --judge-audit-passes requires --llm-judge-compare[/red]")
         sys.exit(1)
 
     load_dotenv()
@@ -1950,9 +2302,12 @@ def run_suite(
         fail_fast=fail_fast,
         llm_judge=llm_judge,
         llm_judge_compare=llm_judge_compare,
+        judge_failure_modes=judge_failure_modes,
+        judge_audit_passes=judge_audit_passes,
         judge_model=judge_model,
         judge_temperature=judge_temperature,
         judge_max_tokens=judge_max_tokens,
+        judge_reasoning_effort=judge_reasoning_effort,
         raw_tools=raw_tools,
         allow_forbidden_tools=allow_forbidden_tools,
     )
@@ -2642,7 +2997,7 @@ def serve_reports(reports_root: str, host: str, port: int):
 @click.option("--model-b", default="stepfun/step-3.5-flash:free", show_default=True)
 @click.option("--trials", "-n", default=3, type=int, help="Trials per scenario (default: 3)")
 @click.option("--temperature", "-t", default=0.0, help="Temperature (default: 0.0)")
-@click.option("--max-tokens", default=2048, type=int, help="Max tokens (default: 2048)")
+@click.option("--max-tokens", default=8192, type=int, help="Max tokens (default: 8192)")
 @click.option("--seed", default=42, type=int, help="Starting seed (default: 42)")
 @click.option("--seed-step", default=1, type=int, help="Seed increment per run (default: 1)")
 @click.option("--max-turns", default=10, type=int, help="Max conversation turns (default: 10)")
@@ -2653,7 +3008,19 @@ def serve_reports(reports_root: str, host: str, port: int):
 @click.option("--llm-judge/--no-llm-judge", default=False, show_default=True, help="Enable LLM semantic judge overlay for unmet success checks.")
 @click.option("--judge-model", default=None, help="Optional model for judge calls (defaults to run model).")
 @click.option("--judge-temperature", default=0.0, type=float, show_default=True, help="Judge temperature.")
-@click.option("--judge-max-tokens", default=512, type=int, show_default=True, help="Judge max tokens.")
+@click.option(
+    "--judge-max-tokens",
+    default=DEFAULT_JUDGE_MAX_TOKENS,
+    type=int,
+    show_default=True,
+    help="Judge max output tokens (reasoning judges need headroom; replies cut at the limit are reported as truncated).",
+)
+@click.option(
+    "--judge-reasoning-effort",
+    type=click.Choice(list(JUDGE_REASONING_EFFORTS)),
+    default=None,
+    help="Optional reasoning_effort for the judge model (only sent when set; providers may ignore it).",
+)
 @click.option(
     "--mutation-profile",
     type=click.Choice(["none", *list(available_profiles())]),
@@ -2746,6 +3113,7 @@ def benchmark_pipeline(
     judge_model: str | None,
     judge_temperature: float,
     judge_max_tokens: int,
+    judge_reasoning_effort: str | None,
     mutation_profile: str,
     mutation_max_variants: int,
     mutation_output_dir: str | None,
@@ -2887,6 +3255,7 @@ def benchmark_pipeline(
         judge_model=judge_model,
         judge_temperature=judge_temperature,
         judge_max_tokens=judge_max_tokens,
+        judge_reasoning_effort=judge_reasoning_effort,
     )
     print_suite_summary(suite_a)
     console.print(f"[green]✓[/green] Suite A report saved: {suite_path_a}")
@@ -2912,6 +3281,7 @@ def benchmark_pipeline(
         judge_model=judge_model,
         judge_temperature=judge_temperature,
         judge_max_tokens=judge_max_tokens,
+        judge_reasoning_effort=judge_reasoning_effort,
     )
     print_suite_summary(suite_b)
     console.print(f"[green]✓[/green] Suite B report saved: {suite_path_b}")
@@ -3028,7 +3398,7 @@ def benchmark_pipeline(
 )
 @click.option("--trials", "-n", default=2, type=int, help="Trials per scenario (default: 2)")
 @click.option("--temperature", "-t", default=0.0, help="Temperature (default: 0.0)")
-@click.option("--max-tokens", default=2048, type=int, help="Max tokens (default: 2048)")
+@click.option("--max-tokens", default=8192, type=int, help="Max tokens (default: 8192)")
 @click.option("--seed", default=42, type=int, help="Starting seed (default: 42)")
 @click.option("--seed-step", default=1, type=int, help="Seed increment per run (default: 1)")
 @click.option("--max-turns", default=10, type=int, help="Max conversation turns (default: 10)")
@@ -3039,7 +3409,19 @@ def benchmark_pipeline(
 @click.option("--llm-judge/--no-llm-judge", default=False, show_default=True, help="Enable LLM semantic judge overlay for unmet success checks.")
 @click.option("--judge-model", default=None, help="Optional model for judge calls (defaults to run model).")
 @click.option("--judge-temperature", default=0.0, type=float, show_default=True, help="Judge temperature.")
-@click.option("--judge-max-tokens", default=512, type=int, show_default=True, help="Judge max tokens.")
+@click.option(
+    "--judge-max-tokens",
+    default=DEFAULT_JUDGE_MAX_TOKENS,
+    type=int,
+    show_default=True,
+    help="Judge max output tokens (reasoning judges need headroom; replies cut at the limit are reported as truncated).",
+)
+@click.option(
+    "--judge-reasoning-effort",
+    type=click.Choice(list(JUDGE_REASONING_EFFORTS)),
+    default=None,
+    help="Optional reasoning_effort for the judge model (only sent when set; providers may ignore it).",
+)
 @click.option(
     "--mutation-profile",
     type=click.Choice(["none", *list(available_profiles())]),
@@ -3126,6 +3508,7 @@ def benchmark_matrix(
     judge_model: str | None,
     judge_temperature: float,
     judge_max_tokens: int,
+    judge_reasoning_effort: str | None,
     mutation_profile: str,
     mutation_max_variants: int,
     mutation_output_dir: str | None,
@@ -3269,6 +3652,7 @@ def benchmark_matrix(
             judge_model=judge_model,
             judge_temperature=judge_temperature,
             judge_max_tokens=judge_max_tokens,
+            judge_reasoning_effort=judge_reasoning_effort,
         )
         if feedback_flags is not None:
             suite_report, stats = apply_misdetection_flags(suite_report, feedback_flags)

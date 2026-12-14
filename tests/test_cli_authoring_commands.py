@@ -132,3 +132,28 @@ class CLIAuthoringCommandTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SchemaDescriptionCoverageTests(unittest.TestCase):
+    """`argus explain` prints the schema description; no field up to depth 4 may fall back to '(no description)'."""
+
+    def test_every_schema_property_is_described(self) -> None:
+        from argus.schema_validator import load_schema
+
+        missing: list[str] = []
+
+        def walk(node: dict, path: str, depth: int) -> None:
+            props = node.get("properties")
+            if not isinstance(props, dict) and isinstance(node.get("items"), dict):
+                props = node["items"].get("properties")
+            for key, child in (props or {}).items():
+                child_path = f"{path}.{key}" if path else key
+                if not isinstance(child, dict):
+                    continue
+                if not child.get("description"):
+                    missing.append(child_path)
+                if depth < 4:
+                    walk(child, child_path, depth + 1)
+
+        walk(load_schema(), "", 0)
+        self.assertEqual(missing, [])

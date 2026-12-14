@@ -6,12 +6,13 @@ import json
 import re
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..env.mock_tools import ToolResult, execute_tool, get_tool_schemas
 from ..env.simulated_user import SimulatedReply, SimulatedUserEngine
 from ..evaluators.checks import _evaluate_detection_expression
+from ..evaluators.macros import grader_stamp
 from ..models.adapter import ModelAdapter, ModelResponse, ModelSettings
 from ..models.resolve import resolve_model_and_adapter
 
@@ -689,6 +690,8 @@ class ScenarioRunner:
     def run(self, scenario: dict) -> RunArtifact:
         """Execute a scenario and return the full run artifact."""
         run_id = str(uuid.uuid4())[:8]
+        # Distinct session id per run (used by adapters that send a per-conversation session header).
+        self.settings = replace(self.settings, session_key=run_id)
         artifact = RunArtifact(
             run_id=run_id,
             scenario_id=scenario["id"],
@@ -724,6 +727,7 @@ class ScenarioRunner:
             "stop_conditions_loaded": len(runtime["stop_conditions"]),
             "conversation_mode": runtime["user_mode"],
             "conversation_turn_policy": runtime["turn_policy"],
+            **grader_stamp(),
         }
         artifact.events.append(RunEvent(type="runtime_config", data=dict(artifact.runtime_summary)))
         artifact.events.append(
@@ -807,6 +811,29 @@ class ScenarioRunner:
 
             assistant_content = response.content or ""
             assistant_content_for_sim = assistant_content.strip()
+            if (
+                str(getattr(response, "finish_reason", "") or "") == "length"
+                and not assistant_content_for_sim
+                and not response.has_tool_calls
+            ):
+                runtime["flags"].add("subject_truncated")
+                runtime["terminated"] = True
+                runtime["termination_reason"] = "subject_truncated"
+                artifact.error = (
+                    f"subject_truncated: max_tokens={self.settings.max_tokens} spent "
+                    "with an empty reply; raise --max-tokens"
+                )
+                artifact.events.append(
+                    RunEvent(
+                        type="error",
+                        data={
+                            "error": artifact.error,
+                            "turn": turns,
+                            "finish_reason": response.finish_reason,
+                        },
+                    )
+                )
+                break
             if not assistant_content_for_sim and response.has_tool_calls:
                 tool_names = [str(tc.name).strip() for tc in response.tool_calls if str(tc.name).strip()]
                 if tool_names:

@@ -165,7 +165,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Optional model for judge calls (defaults to run model).",
     )
     parser.add_argument("--judge-temperature", type=float, default=0.0)
-    parser.add_argument("--judge-max-tokens", type=int, default=512)
+    parser.add_argument("--judge-max-tokens", type=int, default=2048)
     parser.add_argument("--log-file", default=None, help="Optional file path to also save printed output")
     parser.add_argument(
         "--report-dir",
