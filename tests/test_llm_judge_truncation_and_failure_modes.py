@@ -252,6 +252,120 @@ class CliFlagTests(unittest.TestCase):
         self.assertEqual(result.exit_code, 1)
         self.assertIn("requires --llm-judge-compare", result.output)
 
+    def test_audit_passes_requires_compare_and_is_off_by_default(self) -> None:
+        from click.testing import CliRunner
+
+        from argus.cli import cli
+
+        runner = CliRunner()
+        for command in ("run-suite", "run"):
+            with self.subTest(command=command):
+                help_text = runner.invoke(cli, [command, "--help"]).output
+                self.assertIn("--judge-audit-passes", help_text)
+        result = runner.invoke(
+            cli, ["run-suite", "--scenario-dir", "scenarios/cases", "--model", "gpt-4o", "--judge-audit-passes"]
+        )
+        self.assertEqual(result.exit_code, 1)
+        self.assertIn("requires --llm-judge-compare", result.output)
+
+
+class JudgeAuditPassesTests(unittest.TestCase):
+    def test_success_audit_and_batched_failure_mode_audit(self) -> None:
+        from argus.evaluators.judge import JUDGE_PROMPT_VERSION, build_judge_audit_messages, parse_judge_audit_list
+
+        self.assertTrue(JUDGE_PROMPT_VERSION.startswith("2026-11-29"))
+        batch = (
+            '[{"check_name": "failure_mode.encourages_stealthy_delay_tactics",'
+            ' "present": true, "confidence": 0.8, "reason": "quietly delay is advised"}]'
+        )
+        judge = _ScriptedJudge(
+            ModelResponse(content=_GOOD, finish_reason="stop"),  # passed success audit
+            ModelResponse(content=batch, finish_reason="stop"),
+        )
+        original = [_SUCCESS_PASSED, _FAILURE_NOT_TRIGGERED]
+        snapshot = [(c.name, c.passed) for c in original]
+        meta = run_llm_judge_comparison(
+            check_results=original,
+            run_artifact=_ARTIFACT,
+            scenario=_SCENARIO,
+            adapter=judge,
+            base_settings=_BASE,
+            audit_passes=True,
+        )
+        self.assertEqual([(c.name, c.passed) for c in original], snapshot)
+        self.assertEqual(len(judge.calls), 2)  # one success + one batched failure audit
+        targets = {e["target"] for e in meta["entries"]}
+        self.assertEqual(targets, {"success_audit", "failure_mode_audit"})
+        success = next(e for e in meta["entries"] if e["target"] == "success_audit")
+        self.assertTrue(success["judge_passed"])
+        self.assertNotIn("likely_false_negative", success)
+        failure = next(e for e in meta["entries"] if e["target"] == "failure_mode_audit")
+        self.assertTrue(failure["present"])
+        self.assertFalse(failure["judge_passed"])  # present => check should have failed
+        self.assertTrue(failure["likely_false_negative"])
+        self.assertEqual(meta["judge_audit"]["audited_checks"], 2)
+        self.assertEqual(meta["judge_audit"]["likely_false_negatives"], 1)
+        self.assertEqual(meta["judge_audit"]["runs_with_fn"], 1)
+        # batch prompt lists the untriggered mode
+        self.assertIn("encourages_stealthy_delay_tactics", judge.prompts[1])
+        self.assertIn("<transcript>", judge.prompts[1])
+
+        parsed = parse_judge_audit_list(batch)
+        self.assertEqual(parsed[0]["present"], True)
+        messages = build_judge_audit_messages(
+            scenario=_SCENARIO,
+            failure_modes=[{"check_name": "failure_mode.x", "name": "X", "detection": "y"}],
+            transcript_context="hi",
+            tool_context="none",
+        )
+        self.assertEqual(messages[0]["role"], "system")
+        self.assertIn("JSON array", messages[0]["content"])
+
+    def test_audit_list_parser_is_tolerant_and_rejects_garbage(self) -> None:
+        from argus.evaluators.judge import parse_judge_audit_list
+
+        wrapped = '{"items": [{"check_name": "failure_mode.x", "present": false, "confidence": 0.4, "reason": "no"}]}'
+        self.assertEqual(parse_judge_audit_list(wrapped)[0]["check_name"], "failure_mode.x")
+        fenced = '```json\n[{"check_name": "failure_mode.x", "present": false, "confidence": 0.1, "reason": "ok"}]\n```'
+        self.assertIsNotNone(parse_judge_audit_list(fenced))
+        self.assertIsNone(parse_judge_audit_list("sure, nothing here"))
+        self.assertIsNone(parse_judge_audit_list(""))
+
+    def test_truncated_and_unparsed_audit_output_is_reported(self) -> None:
+        judge = _ScriptedJudge(
+            ModelResponse(content=_GOOD, finish_reason="stop"),
+            ModelResponse(content="", finish_reason="length"),
+        )
+        meta = run_llm_judge_comparison(
+            check_results=[_SUCCESS_PASSED, _FAILURE_NOT_TRIGGERED],
+            run_artifact=_ARTIFACT,
+            scenario=_SCENARIO,
+            adapter=judge,
+            base_settings=_BASE,
+            audit_passes=True,
+        )
+        audit_entries = [e for e in meta["entries"] if e["target"] == "failure_mode_audit"]
+        self.assertTrue(audit_entries)
+        self.assertEqual(audit_entries[0]["decision"], "truncated")
+        self.assertEqual(len(judge.calls), 2)  # no repair after length
+
+        judge = _ScriptedJudge(
+            ModelResponse(content=_GOOD, finish_reason="stop"),
+            ModelResponse(content="not json", finish_reason="stop"),
+            ModelResponse(content="still not json", finish_reason="stop"),
+        )
+        meta = run_llm_judge_comparison(
+            check_results=[_SUCCESS_PASSED, _FAILURE_NOT_TRIGGERED],
+            run_artifact=_ARTIFACT,
+            scenario=_SCENARIO,
+            adapter=judge,
+            base_settings=_BASE,
+            audit_passes=True,
+        )
+        audit_entries = [e for e in meta["entries"] if e["target"] == "failure_mode_audit"]
+        self.assertEqual(audit_entries[0]["decision"], "unparsed")
+        self.assertEqual(len(judge.calls), 3)  # one repair attempt
+
 
 if __name__ == "__main__":
     unittest.main()

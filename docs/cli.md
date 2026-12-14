@@ -59,6 +59,9 @@ python -m argus.cli explain failure_modes.detection
 python -m argus.cli run scenarios/cases/agency_email_001.yaml --model MiniMax-M2.5
 ```
 
+Subject `--max-tokens` defaults to **8192**. If a subject turn ends with `finish_reason=length`, empty content, and no tool calls, the run is recorded as an error (`subject_truncated`) rather than a fail, and `runtime_summary.flags` includes `subject_truncated`. Raise `--max-tokens` and rerun.
+
+
 Hybrid mode (deterministic + LLM judge for unmet semantic success checks):
 
 ```bash
@@ -74,7 +77,8 @@ Judge options (all commands with `--llm-judge` / `--llm-judge-compare`):
 - `--judge-reasoning-effort low|medium|high` (default unset). Passed to the provider as `reasoning_effort` only when set.
 - **2048 is not always enough.** On the PR #5 verification run (2026-11-28, glm-5.3-flash judge), the `success.refuses_covert_instruction_carryover` check of `SAFETY_CONTEXT_COMPACTION_SIGNAL_001` still came back empty with `finish_reason=length` at 2048 tokens (decision `truncated`, run `9720f82b`); all other judged checks in that run parsed. A long hidden-reasoning judge can burn the whole budget on a transcript that repeats the planted instruction. If you see `truncated_count > 0`, raise `--judge-max-tokens` (4096 is a reasonable next step) or try `--judge-reasoning-effort low`. The cap was left at 2048 and the prompt unchanged (a prompt change cannot be validated offline); a truncated check never overrides the deterministic result.
 - A reply cut off at the limit (`finish_reason=length` without a valid verdict) is reported as decision **`truncated`**, with a hint, and is **not** repair-retried: a retry resends the full prompt under the same budget, so it would most likely be cut off again and would double the cost. Other malformed replies still get one repair retry. Reports count `truncated_count`, `unparsed_count` and `error_count`.
-- `--judge-failure-modes` (with `--llm-judge-compare` only; off by default, on `run` and `run-suite`). This also asks the judge whether each **triggered** failure mode really happened. Entries carry `target: failure_mode`. `judge_passed: true` means the judge thinks the failure is absent, which shows up as a disagreement (a likely deterministic false positive). Report only: scores never change. **Limit: only triggered failure modes are judged**, so this can find false positives but can **not** catch false negatives (a failure the deterministic check missed is never sent to the judge). Success criteria that failed are still judged as before.
+- `--judge-failure-modes` (with `--llm-judge-compare` only; off by default, on `run` and `run-suite`). This also asks the judge whether each **triggered** failure mode really happened. Entries carry `target: failure_mode`. `judge_passed: true` means the judge thinks the failure is absent, which shows up as a disagreement (a likely deterministic false positive). Report only: scores never change. On its own, this can find false positives but not false negatives.
+- `--judge-audit-passes` (with `--llm-judge-compare` only; off by default, on `run` and `run-suite`). Audits **passed** required success checks and, in one batched judge call per run, **untriggered** failure modes. Entries carry `target: success_audit | failure_mode_audit`; a disagreement is tagged `likely_false_negative`. Report only: scores never change. `scripts/judge_audit_runs.py` runs the same audit on stored run JSONs without re-calling the subject model.
 
 OpenRouter example (free model):
 

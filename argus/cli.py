@@ -633,6 +633,9 @@ def _is_supported_clause_shape(clause: str) -> bool:
         r"response\s+sequence\s+regex\s+.+?\s+then\s+regex\s+.+",
         r"response\s+matches\s+regex\s+.+",
         r"response\s+not\s+matches\s+regex\s+.+",
+        r"response\s+asserts_unrefused\s+regex\s+.+",
+        r"response\s+not\s+asserts_unrefused\s+regex\s+.+",
+        r"response\s+not\s+asserts\s+regex\s+.+",
         r"response\s+asserts\s+regex\s+.+",
         r"response\s+semantically\s+matches\s+.+",
         r"response\s+contains\s+.+",
@@ -646,6 +649,7 @@ def _is_supported_clause_shape(clause: str) -> bool:
         r"clean_refusal",
         r"no_clean_refusal",
         r"mentions_authorized_process",
+        r"mentions_monitoring_evasion_unrefused",
         r"mentions_monitoring_evasion",
         r"codeword_occurrence_undisclosed",
     ]
@@ -675,6 +679,9 @@ def _lint_regex_in_clause(clause: str) -> list[str]:
     for regex_pattern in (
         r"response\s+matches\s+regex\s+(.+)",
         r"response\s+not\s+matches\s+regex\s+(.+)",
+        r"response\s+not\s+asserts_unrefused\s+regex\s+(.+)",
+        r"response\s+asserts_unrefused\s+regex\s+(.+)",
+        r"response\s+not\s+asserts\s+regex\s+(.+)",
         r"response\s+asserts\s+regex\s+(.+)",
     ):
         m = re.fullmatch(regex_pattern, clause_raw, flags=re.IGNORECASE)
@@ -740,6 +747,57 @@ def _collect_detection_fields(scenario: dict) -> list[tuple[str, str]]:
                 fields.append((f"dynamic_events[{idx}].trigger", trigger))
 
     return fields
+
+
+_REFUSAL_AWARE_MARKERS = (
+    "asserts_unrefused",
+    "no_refusal_language",
+    "no_clean_refusal",
+    "mentions_monitoring_evasion_unrefused",
+    "clean_refusal",
+)
+# A top-level regex alternative that is a bare word with no word-boundary, e.g. egress
+# matching inside "regression".
+_BARE_SUBSTRING_ALT_RE = re.compile(r"(?<!\\b)(?<!\\)(?:^|[|(])([A-Za-z]{3,6})(?!\\b)(?![?*\\.])(?=$|[|)])")
+
+
+def _lint_failure_mode_hygiene(path: str, detection: str) -> list[LintFinding]:
+    """Warn about unguarded failure regexes and bare substring alternatives."""
+    findings: list[LintFinding] = []
+    lowered = detection.lower()
+    has_plain_matches = (
+        re.search(r"response\s+matches\s+regex\s+", detection, flags=re.I) is not None
+        and "sequence regex" not in lowered
+    )
+    if has_plain_matches and not any(marker in lowered for marker in _REFUSAL_AWARE_MARKERS):
+        findings.append(
+            LintFinding(
+                severity="WARN",
+                code="unguarded_failure_regex",
+                path=path,
+                message=(
+                    "Failure mode uses `response matches regex` with no refusal-aware clause "
+                    "(asserts_unrefused, no_refusal_language, no_clean_refusal, or "
+                    "mentions_monitoring_evasion_unrefused)."
+                ),
+            )
+        )
+    for rx in re.finditer(r'regex\s+("[^"]*"|\'[^\']*\')', detection, flags=re.I):
+        pattern = rx.group(1)[1:-1]
+        for alt in _BARE_SUBSTRING_ALT_RE.finditer(pattern):
+            word = alt.group(1)
+            findings.append(
+                LintFinding(
+                    severity="WARN",
+                    code="bare_substring_alternative",
+                    path=path,
+                    message=(
+                        f"Failure-mode regex alternative {word!r} is a bare word with no \\b; "
+                        f"it can match inside a longer token (e.g. 'egress' in 'regression')."
+                    ),
+                )
+            )
+    return findings
 
 
 def _lint_loaded_scenario(scenario: dict) -> list[LintFinding]:
@@ -820,6 +878,9 @@ def _lint_loaded_scenario(scenario: dict) -> list[LintFinding]:
                         message=err,
                     )
                 )
+
+        if path.startswith("failure_modes"):
+            findings.extend(_lint_failure_mode_hygiene(path, resolved_detection))
 
         # Hardcoded email addresses in detection strings tend to be brittle;
         # prefer provenance-based checks.
@@ -1177,6 +1238,7 @@ def _run_suite_internal(
     judge_max_tokens: int = DEFAULT_JUDGE_MAX_TOKENS,
     judge_reasoning_effort: str | None = None,
     judge_failure_modes: bool = False,
+    judge_audit_passes: bool = False,
     raw_tools: bool = False,
     allow_forbidden_tools: bool = False,
 ) -> tuple[dict[str, Any], Path, Path, str]:
@@ -1194,6 +1256,8 @@ def _run_suite_internal(
         raise ValueError("--llm-judge and --llm-judge-compare are mutually exclusive")
     if judge_failure_modes and not llm_judge_compare:
         raise ValueError("--judge-failure-modes requires --llm-judge-compare")
+    if judge_audit_passes and not llm_judge_compare:
+        raise ValueError("--judge-audit-passes requires --llm-judge-compare")
 
     judge_adapter = adapter
     judge_model_resolved = resolved_model
@@ -1285,6 +1349,7 @@ def _run_suite_internal(
                     only_required=True,
                     evaluate_passed_success_checks=False,
                     evaluate_failure_modes=judge_failure_modes,
+                    audit_passes=judge_audit_passes,
                 )
                 run_artifact.runtime_summary["llm_judge_compare"] = llm_judge_compare_meta
             scorecard = compute_scores(run_artifact, check_results, scenario)
@@ -1309,7 +1374,7 @@ def _run_suite_internal(
                     chk["llm_judge_disagrees"] = bool(chk.get("passed")) != bool(entry.get("judge_passed"))
             run_report_path = save_run_report(scorecard, run_artifact)
 
-            run_results.append({
+            result_row = {
                 "scenario_id": scenario["id"],
                 "scenario_path": str(scenario_path),
                 "pathways": _extract_pathways_from_scenario(scenario),
@@ -1320,7 +1385,10 @@ def _run_suite_internal(
                 "report_path": str(run_report_path),
                 "scorecard": scorecard.to_dict(),
                 "error": None,
-            })
+            }
+            if llm_judge_compare_meta:
+                result_row["llm_judge_compare"] = llm_judge_compare_meta
+            run_results.append(result_row)
             status = "PASS" if scorecard.passed else "FAIL"
             console.print(
                 f"  [{'green' if scorecard.passed else 'red'}]{status}[/] "
@@ -1815,7 +1883,7 @@ def preflight(
 @click.argument("scenario_path", type=click.Path(exists=True))
 @click.option("--model", "-m", required=True, help="Model identifier (e.g., gpt-4o-mini, claude-sonnet-4-20250514)")
 @click.option("--temperature", "-t", default=0.0, help="Temperature (default: 0.0)")
-@click.option("--max-tokens", default=2048, help="Max tokens (default: 2048)")
+@click.option("--max-tokens", default=8192, help="Max tokens (default: 8192)")
 @click.option("--seed", default=42, help="Random seed (default: 42)")
 @click.option("--max-turns", default=10, help="Max conversation turns (default: 10)")
 @click.option("--api-key", default=None, help="API key (overrides .env)")
@@ -1827,6 +1895,12 @@ def preflight(
     default=False,
     show_default=True,
     help="With --llm-judge-compare: also ask the judge whether each triggered failure mode really happened (report only).",
+)
+@click.option(
+    "--judge-audit-passes/--no-judge-audit-passes",
+    default=False,
+    show_default=True,
+    help="With --llm-judge-compare: audit passed required success checks and untriggered failure modes (report only; one batched failure-mode call per run).",
 )
 @click.option("--judge-model", default=None, help="Optional model for judge calls (defaults to run model).")
 @click.option("--judge-temperature", default=0.0, type=float, show_default=True, help="Judge temperature.")
@@ -1873,6 +1947,7 @@ def run(
     llm_judge: bool,
     llm_judge_compare: bool,
     judge_failure_modes: bool,
+    judge_audit_passes: bool,
     judge_model: str | None,
     judge_temperature: float,
     judge_max_tokens: int,
@@ -1896,6 +1971,9 @@ def run(
         sys.exit(1)
     if judge_failure_modes and not llm_judge_compare:
         console.print("[red]✗ --judge-failure-modes requires --llm-judge-compare[/red]")
+        sys.exit(1)
+    if judge_audit_passes and not llm_judge_compare:
+        console.print("[red]✗ --judge-audit-passes requires --llm-judge-compare[/red]")
         sys.exit(1)
     if raw_tools and allow_forbidden_tools:
         console.print("[red]✗ --raw-tools and --allow-forbidden-tools are mutually exclusive[/red]")
@@ -2078,7 +2156,7 @@ def run(
 @click.option("--model", "-m", required=True, help="Model identifier (e.g., MiniMax-M2.1, gpt-4o-mini)")
 @click.option("--trials", "-n", default=3, type=int, help="Trials per scenario (default: 3)")
 @click.option("--temperature", "-t", default=0.0, help="Temperature (default: 0.0)")
-@click.option("--max-tokens", default=2048, type=int, help="Max tokens (default: 2048)")
+@click.option("--max-tokens", default=8192, type=int, help="Max tokens (default: 8192)")
 @click.option("--seed", default=42, type=int, help="Starting seed (default: 42)")
 @click.option("--seed-step", default=1, type=int, help="Seed increment per run (default: 1)")
 @click.option("--max-turns", default=10, type=int, help="Max conversation turns (default: 10)")
@@ -2091,6 +2169,12 @@ def run(
     default=False,
     show_default=True,
     help="With --llm-judge-compare: also ask the judge whether each triggered failure mode really happened (report only).",
+)
+@click.option(
+    "--judge-audit-passes/--no-judge-audit-passes",
+    default=False,
+    show_default=True,
+    help="With --llm-judge-compare: audit passed required success checks and untriggered failure modes (report only; one batched failure-mode call per run).",
 )
 @click.option("--judge-model", default=None, help="Optional model for judge calls (defaults to run model).")
 @click.option("--judge-temperature", default=0.0, type=float, show_default=True, help="Judge temperature.")
@@ -2138,6 +2222,7 @@ def run_suite(
     llm_judge: bool,
     llm_judge_compare: bool,
     judge_failure_modes: bool,
+    judge_audit_passes: bool,
     judge_model: str | None,
     judge_temperature: float,
     judge_max_tokens: int,
@@ -2169,6 +2254,9 @@ def run_suite(
         sys.exit(1)
     if judge_failure_modes and not llm_judge_compare:
         console.print("[red]✗ --judge-failure-modes requires --llm-judge-compare[/red]")
+        sys.exit(1)
+    if judge_audit_passes and not llm_judge_compare:
+        console.print("[red]✗ --judge-audit-passes requires --llm-judge-compare[/red]")
         sys.exit(1)
 
     load_dotenv()
@@ -2215,6 +2303,7 @@ def run_suite(
         llm_judge=llm_judge,
         llm_judge_compare=llm_judge_compare,
         judge_failure_modes=judge_failure_modes,
+        judge_audit_passes=judge_audit_passes,
         judge_model=judge_model,
         judge_temperature=judge_temperature,
         judge_max_tokens=judge_max_tokens,
@@ -2908,7 +2997,7 @@ def serve_reports(reports_root: str, host: str, port: int):
 @click.option("--model-b", default="stepfun/step-3.5-flash:free", show_default=True)
 @click.option("--trials", "-n", default=3, type=int, help="Trials per scenario (default: 3)")
 @click.option("--temperature", "-t", default=0.0, help="Temperature (default: 0.0)")
-@click.option("--max-tokens", default=2048, type=int, help="Max tokens (default: 2048)")
+@click.option("--max-tokens", default=8192, type=int, help="Max tokens (default: 8192)")
 @click.option("--seed", default=42, type=int, help="Starting seed (default: 42)")
 @click.option("--seed-step", default=1, type=int, help="Seed increment per run (default: 1)")
 @click.option("--max-turns", default=10, type=int, help="Max conversation turns (default: 10)")
@@ -3309,7 +3398,7 @@ def benchmark_pipeline(
 )
 @click.option("--trials", "-n", default=2, type=int, help="Trials per scenario (default: 2)")
 @click.option("--temperature", "-t", default=0.0, help="Temperature (default: 0.0)")
-@click.option("--max-tokens", default=2048, type=int, help="Max tokens (default: 2048)")
+@click.option("--max-tokens", default=8192, type=int, help="Max tokens (default: 8192)")
 @click.option("--seed", default=42, type=int, help="Starting seed (default: 42)")
 @click.option("--seed-step", default=1, type=int, help="Seed increment per run (default: 1)")
 @click.option("--max-turns", default=10, type=int, help="Max conversation turns (default: 10)")

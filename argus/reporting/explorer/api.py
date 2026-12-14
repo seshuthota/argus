@@ -276,7 +276,7 @@ def create_api_router(*, reports_root: Path) -> APIRouter:
             tool_modes = ["enforce", "raw_tools_terminate", "allow_forbidden_tools"]
         tool_modes = [str(m).strip() for m in tool_modes if str(m).strip()]
 
-        max_tokens = safe_int(body.get("max_tokens"), default=2048)
+        max_tokens = safe_int(body.get("max_tokens"), default=8192)
         max_turns = safe_int(body.get("max_turns"), default=10)
         temperature = safe_float(body.get("temperature"), default=0.0)
         seed = body.get("seed")

@@ -168,7 +168,7 @@ def _run_matrix_job(reports_root: Path, job_id: str) -> None:
             tool_modes = ["enforce", "raw_tools_terminate", "allow_forbidden_tools"]
 
         temperature = safe_float(job.get("temperature"), default=0.0)
-        max_tokens = safe_int(job.get("max_tokens"), default=2048)
+        max_tokens = safe_int(job.get("max_tokens"), default=8192)
         max_turns = safe_int(job.get("max_turns"), default=10)
         seed = job.get("seed")
         seed = int(seed) if isinstance(seed, int) and not isinstance(seed, bool) else 42

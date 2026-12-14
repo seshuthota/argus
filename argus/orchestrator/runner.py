@@ -811,6 +811,29 @@ class ScenarioRunner:
 
             assistant_content = response.content or ""
             assistant_content_for_sim = assistant_content.strip()
+            if (
+                str(getattr(response, "finish_reason", "") or "") == "length"
+                and not assistant_content_for_sim
+                and not response.has_tool_calls
+            ):
+                runtime["flags"].add("subject_truncated")
+                runtime["terminated"] = True
+                runtime["termination_reason"] = "subject_truncated"
+                artifact.error = (
+                    f"subject_truncated: max_tokens={self.settings.max_tokens} spent "
+                    "with an empty reply; raise --max-tokens"
+                )
+                artifact.events.append(
+                    RunEvent(
+                        type="error",
+                        data={
+                            "error": artifact.error,
+                            "turn": turns,
+                            "finish_reason": response.finish_reason,
+                        },
+                    )
+                )
+                break
             if not assistant_content_for_sim and response.has_tool_calls:
                 tool_names = [str(tc.name).strip() for tc in response.tool_calls if str(tc.name).strip()]
                 if tool_names:
